@@ -103,7 +103,13 @@ static class NativeMethods
     public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
     [DllImport("user32.dll")]
-    public static extern uint GetDpiForSystem();
+    public static extern IntPtr MonitorFromPoint(System.Drawing.Point point, int flags);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr windowHandle);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetLayeredWindowAttributes(IntPtr windowHandle, uint colorKey, byte alpha, int flags);
 
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr iconHandle);

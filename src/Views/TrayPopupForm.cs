@@ -16,6 +16,7 @@ class TrayPopupForm : Form
     readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Theme.Danger, Font = Theme.Caption, UseMnemonic = false, Visible = false };
     readonly int contentWidth = DisplayScale.Scale(380);
     readonly int padding = DisplayScale.Scale(12);
+    readonly float layoutFactor = DisplayScale.Factor;
 
     readonly Timer dismissInactivePopup = new Timer { Interval = 25 };
     string shownFeatures;
@@ -65,6 +66,11 @@ class TrayPopupForm : Form
     }
 
     protected override bool ShowWithoutActivation { get { return true; } }
+
+    public float LayoutFactor
+    {
+        get { return layoutFactor; }
+    }
 
     // Opens next to the clicked tray icon, inside that screen's working area.
     public void ShowNear(Point anchor)
@@ -223,10 +229,12 @@ class TrayPopupForm : Form
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int key);
 
+    // Control.MouseButtons reads this thread's input state, which can still hold the right click that opened the panel
+    // (the click went to the taskbar, not here) and closed it at once; the live state comes from GetAsyncKeyState.
     void DismissInactivePopup(object sender, EventArgs e)
     {
-        if (GetAsyncKeyState((int)Keys.Escape) < 0 ||
-            (Control.MouseButtons != MouseButtons.None && !Bounds.Contains(Cursor.Position)))
+        bool buttonDown = GetAsyncKeyState((int)Keys.LButton) < 0 || GetAsyncKeyState((int)Keys.RButton) < 0 || GetAsyncKeyState((int)Keys.MButton) < 0;
+        if (GetAsyncKeyState((int)Keys.Escape) < 0 || (buttonDown && !Bounds.Contains(Cursor.Position)))
             Hide();
     }
 

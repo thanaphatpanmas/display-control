@@ -60,6 +60,8 @@ static class SelfTests
         Run("Unit slider", TestUnitSlider);
         Run("Monitor service rules", TestMonitorServiceRules);
         Run("Connected monitors (read only)", TestConnectedMonitors);
+        Run("Display scale", TestDisplayScale);
+        Run("Light off cover", TestBlackout);
         Run("Rendered forms", TestRenderedForms);
 
         Console.WriteLine();
@@ -223,6 +225,14 @@ static class SelfTests
             settings.Language = "th";
             SettingsStore.Save(settings, path);
             Check(SettingsStore.Load(path).Language == "th", "round-trips the language");
+            Check(AppSettings.CreateDefault().Theme == ThemeChoice.System, "the theme follows Windows by default");
+            settings.Theme = ThemeChoice.Dark;
+            SettingsStore.Save(settings, path);
+            Check(SettingsStore.Load(path).Theme == ThemeChoice.Dark, "round-trips the theme");
+            File.WriteAllLines(path, new[] { "Theme=Purple" });
+            Check(SettingsStore.Load(path).Theme == ThemeChoice.System, "ignores an unknown theme");
+            File.WriteAllLines(path, new[] { "Theme=2" });
+            Check(SettingsStore.Load(path).Theme == ThemeChoice.System, "ignores a theme written as a number");
 
             File.WriteAllLines(path, new[] { "Language=fr", "garbage line", "=x", "Unknown=1" });
             Check(SettingsStore.Load(path).Language == AppSettings.CreateDefault().Language, "ignores an unsupported language and junk lines");
@@ -481,6 +491,47 @@ static class SelfTests
             }
             Check(service.Monitors.Select(m => m.Id).Distinct().Count() == service.Monitors.Count, "found " + service.Monitors.Count + " monitor(s), each with its own id");
             Check(service.Monitors.Count(m => m.IsPrimary) <= 1, "at most one main display");
+        }
+    }
+
+    static void TestDisplayScale()
+    {
+        float original = DisplayScale.Factor;
+        try
+        {
+            DisplayScale.UseDpi(144);
+            Check(DisplayScale.Scale(10) == 15 && Math.Abs(Theme.Body.Size - 21f) < 0.01f && Theme.Body.Unit == GraphicsUnit.Pixel, "a 150% display scales sizes and fonts by 1.5");
+            DisplayScale.UseDpi(96);
+            Check(DisplayScale.Scale(10) == 10 && Math.Abs(Theme.Title.Size - 28f) < 0.01f, "fonts follow a new scale");
+            DisplayScale.UseDpi(0);
+            Check(DisplayScale.Factor == 1f, "an unreadable DPI keeps the current scale");
+        }
+        finally
+        {
+            DisplayScale.UseDpi((uint)Math.Round(original * 96));
+        }
+    }
+
+    static void TestBlackout()
+    {
+        Rectangle area = Screen.PrimaryScreen.WorkingArea;
+        var bounds = new Rectangle(area.Left + 40, area.Top + 40, 60, 60);
+        using (var blackout = new BlackoutForm(bounds))
+        {
+            blackout.Show();
+            blackout.Bounds = bounds;
+            Application.DoEvents();
+            DwmFlush();
+            Check(blackout.Bounds == bounds && blackout.TopMost, "the cover sits over its display, on top");
+            Check(Form.ActiveForm != blackout, "the cover doesn't take the focus");
+            var center = new System.Drawing.Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+            Check(NativeMethods.WindowFromPoint(new NativeMethods.NativePoint { X = center.X, Y = center.Y }) != blackout.Handle, "clicks go through the cover");
+            using (var pixel = new Bitmap(1, 1))
+            {
+                using (Graphics graphics = Graphics.FromImage(pixel)) graphics.CopyFromScreen(center, new System.Drawing.Point(0, 0), new Size(1, 1));
+                Color color = pixel.GetPixel(0, 0);
+                Check(color.R == 0 && color.G == 0 && color.B == 0, "the cover shows solid black");
+            }
         }
     }
 

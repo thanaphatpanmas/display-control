@@ -2,6 +2,13 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.3.0] - 2026-12-03
+
+- **Light off turns the display black**: a black cover goes over the display on top of brightness 0, so it shows nothing, like a switched-off screen. Clicks pass through it; switch the light back on from the tray panel, the app window or the shortcut
+- **App theme** under Settings: Use system setting, Light or Dark. The open windows switch at once
+- Text and spacing now match Windows Settings at any scale: the app reads each display's current scale instead of the one from when you signed in, so it no longer opens too small after a scale change, and the window rebuilds for a display with another scale when you drag it there. Type sizes follow the Windows 11 ramp (14 px text, 28 px page titles)
+- The tray panel no longer closes the moment it opens after a right-click
+
 ## [1.2.1] - 2026-12-02
 
 - Left-click the tray icon to open or restore Display Control. Right-click opens the quick controls and keeps the Windows hidden-icons flyout open.

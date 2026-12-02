@@ -11,6 +11,7 @@ class SettingsPage : StackPanel
     readonly AppSettings working;
     readonly Action<AppSettings> apply;
     readonly ThemedComboBox languageBox = new ThemedComboBox();
+    readonly ThemedComboBox themeBox = new ThemedComboBox();
     readonly ToggleSwitch startupSwitch = new ToggleSwitch();
     bool isLoading;
 
@@ -43,6 +44,17 @@ class SettingsPage : StackPanel
             apply(working.Clone());
         };
         AddCard(Glyphs.Globe, "settings.language", null, languageBox);
+
+        themeBox.Items.AddRange(new object[] { Loc.T("settings.themeSystem"), Loc.T("settings.themeLight"), Loc.T("settings.themeDark") });
+        themeBox.Width = DisplayScale.Scale(NarrowEditor);
+        themeBox.SelectedIndex = (int)working.Theme;
+        themeBox.SelectedIndexChanged += delegate
+        {
+            if (isLoading) return;
+            working.Theme = (ThemeChoice)themeBox.SelectedIndex;
+            apply(working.Clone());
+        };
+        AddCard(Glyphs.Palette, "settings.theme", Loc.T("settings.themeHint"), themeBox);
 
         startupSwitch.Checked = StartupRegistration.IsEnabled;
         SettingCard startupCard = AddCard(Glyphs.Power, "settings.startup", Loc.T("settings.startupHint"), startupSwitch);

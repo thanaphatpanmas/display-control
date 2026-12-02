@@ -8,6 +8,7 @@ using System.Windows.Forms;
 class AppSettings
 {
     public string Language { get; set; }
+    public ThemeChoice Theme { get; set; }
     public SyncProfile Sync { get; set; }
     public Luminance Luminance { get; set; }
     public FeatureLocks Locks { get; set; }
@@ -93,7 +94,8 @@ static class SettingsStore
         Directory.CreateDirectory(Path.GetDirectoryName(filePath));
         var lines = new List<string>
         {
-            "Language=" + settings.Language
+            "Language=" + settings.Language,
+            "Theme=" + settings.Theme
         };
         lines.Add(SyncKey + "=" + settings.Sync.IsEnabled);
         // One line per match point: <monitor id>:<level>|<monitor id>:<level>…  (ids contain no ':' or '|')
@@ -149,6 +151,7 @@ static class SettingsStore
         switch (key)
         {
             case "Language": if (value == "en" || value == "th") settings.Language = value; break;
+            case "Theme": ThemeChoice theme; if (Enum.IsDefined(typeof(ThemeChoice), value) && Enum.TryParse(value, out theme)) settings.Theme = theme; break;
         }
     }
 

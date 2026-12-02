@@ -17,13 +17,13 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | One-unit steps: arrows, `−`/`+`, typed value (the wheel never changes a value); `Page Up`/`Page Down` = 10 | `Views/UnitSlider` + `Views/FeatureControl` |
 | Sync brightness: match points, followers move along the curve through them | `Monitors/SyncProfile` (mapping) + `MonitorService.Set` (applies it) + `Views/SyncPage` (calibration UI) |
 | Locks per monitor and setting | `Monitors/FeatureLocks` + `MonitorService.SetWithoutSync` (refuses) + `Views/FeatureControl` (disables) |
-| Light on/off and its global shortcut | `MonitorService.SetLight` / `ToggleAllLights` (brightness 0, remembered level) + `Common/GlobalHotkey` (`RegisterHotKey`) |
+| Light on/off and its global shortcut | `MonitorService.SetLight` / `ToggleAllLights` (brightness 0, remembered level) + `Views/BlackoutForm` (black, click-through cover per dark display, managed by `TrayApplicationContext.UpdateBlackouts`) + `Common/GlobalHotkey` (`RegisterHotKey`) |
 | Test patterns on every display for matching by eye | `Views/MatchSession` (one window per monitor, shared pattern) + `Views/MatchPatternForm` (pattern + that monitor's controls) |
 | Model and reported luminance from the EDID | `Monitors/EdidInfo` (reads `HKLM\SYSTEM\CurrentControlSet\Enum\<id>\Device Parameters\EDID`) |
 | "≈ nits" estimates, peak override, estimated match points | `Monitors/Luminance` + `FeatureControl` (label) + `MainForm` (Estimated brightness section) |
 | Tray panel (right click) | `Views/TrayPopupForm` |
 | App window | `Views/MainForm` (navigation pane + pages) |
-| Language, Start when Windows starts, About | `Settings/SettingsPage` (a page of the app window, applied at once) |
+| Language, App theme, Start when Windows starts, About | `Settings/SettingsPage` (a page of the app window, applied at once) |
 | Check for Updates | `Tray/UpdateChecker` |
 
 ## Notification area
@@ -91,7 +91,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Common/                         # Shared building blocks with no feature logic of their own
 │   │   ├── AppInfo.cs                  # App name (mutex, registry value, AppData folder), version, repository URL, settings and crash-log paths, --background argument — the one place to rename or version the app
 │   │   ├── NativeMethods.cs            # All user32/shcore/dwmapi/uxtheme/dxva2 P/Invoke declarations
-│   │   ├── DisplayScale.cs             # System DPI factor for sizes that are written in pixels
+│   │   ├── DisplayScale.cs             # Live DPI factor of the display windows open on, for sizes written in pixels
 │   │   ├── Loc.cs                      # English/Thai strings, one row per key so a translation can't be half-missing
 │   │   └── MouseWheelRedirect.cs       # Sends the wheel to the control under the pointer, not the focused one
 │   │
@@ -107,9 +107,9 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   └── Luminance.cs                # Peak overrides; level ↔ estimated nits; estimated match points
 │   │
 │   ├── Ui/                             # Fluent-style building blocks shared by every window; no feature logic (ported from Snapshot, see DESIGN.md)
-│   │   ├── Theme.cs                    # Light/dark + accent from the Windows settings, palette, fonts, DWM title bar/corners, rounded drawing
+│   │   ├── Theme.cs                    # Light/dark (App theme setting or Windows) + accent, palette, Windows 11 type ramp, DWM title bar/corners, rounded drawing
 │   │   ├── Glyphs.cs                   # Segoe Fluent Icons / MDL2 code points by name
-│   │   ├── ThemedForm.cs               # Base window: theme colours and Fluent title bar
+│   │   ├── ThemedForm.cs               # Base window: theme colours, Fluent title bar, reports a move to a display with another scale
 │   │   ├── ThemedButton.cs             # Standard / accent / subtle button with optional icon and selected state (also nav items)
 │   │   ├── ToggleSwitch.cs             # On/off switch (a CheckBox underneath)
 │   │   ├── InputFrame.cs               # Rounded text-field frame with the accent underline around a borderless TextBox
@@ -131,6 +131,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   ├── SyncPage.cs                 # Brightness sync in three steps: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
 │   │   ├── OverviewPage.cs             # Every monitor with its light switch and the chosen sliders; the choice also drives the tray panel
 │   │   ├── FeatureCards.cs             # Slider cards and "Lock all" section headers shared by the Overview and a display's page
+│   │   ├── BlackoutForm.cs             # Black click-through cover over a display whose light is off
 │   │   ├── LightSwitch.cs              # Light on/off switch for one monitor
 │   │   ├── MatchPatternForm.cs         # Full-screen test pattern on one monitor (+ TestPattern) with that monitor's controls and save buttons
 │   │   └── MatchSession.cs             # Opens a pattern window on every controllable monitor and keeps them in step; ends if monitors change

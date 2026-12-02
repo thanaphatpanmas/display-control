@@ -63,6 +63,8 @@ class MainForm : ThemedForm
 
     public MainPage CurrentPage { get { return currentPage; } }
 
+    public string SelectedMonitorId { get { return selectedId; } }
+
     public void ShowMonitor(string id)
     {
         selectedId = id;
@@ -208,7 +210,7 @@ class MainForm : ThemedForm
         navList.ResumeLayout(true);
     }
 
-    void ShowPage(MainPage page)
+    public void ShowPage(MainPage page)
     {
         currentPage = page;
         UpdateNavSelection();

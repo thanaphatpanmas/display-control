@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -19,6 +21,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     readonly System.Drawing.Icon appIcon = TrayIcons.CreateAppIcon();
     readonly System.Drawing.Icon lightsOffIcon = TrayIcons.CreateAppIcon(true);
     readonly GlobalHotkey lightsHotkey = new GlobalHotkey();
+    readonly Dictionary<string, BlackoutForm> blackouts = new Dictionary<string, BlackoutForm>();
     AppSettings settings;
     TrayPopupForm popup;
     MainForm mainForm;
@@ -28,6 +31,8 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     {
         settings = SettingsStore.Load();
         Loc.Language = settings.Language;
+        Theme.Choice = settings.Theme;
+        Theme.Refresh();
         UseLiveSettings();
         service.SettingsChanged += delegate
         {
@@ -55,6 +60,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         lightsHotkey.Dispose();
         if (mainForm != null) mainForm.Dispose();
         popup.Dispose();
+        foreach (BlackoutForm blackout in blackouts.Values) blackout.Dispose();
         service.Dispose();
         appIcon.Dispose();
         lightsOffIcon.Dispose();
@@ -71,16 +77,45 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         if (popup.Visible) popup.Hide();
         if (mainForm == null)
         {
-            mainForm = new MainForm(service, this);
-            mainForm.FormClosed += delegate
-            {
-                mainForm.Dispose();
-                mainForm = null;
-            };
-            mainForm.Show();
+            DisplayScale.UseDisplayAt(Cursor.Position); // it opens centred on the display with the pointer
+            CreateMainWindow().Show();
         }
         if (mainForm.WindowState == FormWindowState.Minimized) mainForm.WindowState = FormWindowState.Normal;
         mainForm.Activate();
+    }
+
+    MainForm CreateMainWindow()
+    {
+        var form = new MainForm(service, this);
+        mainForm = form;
+        form.FormClosed += delegate
+        {
+            form.Dispose();
+            if (mainForm == form) mainForm = null;
+        };
+        form.ScaleChanged += ReplaceMainWindow;
+        return form;
+    }
+
+    // Sizes and colours are fixed when a window is built, so a new theme or a display with another scale gets a new
+    // window in the same place, on the same page.
+    void ReplaceMainWindow()
+    {
+        MainForm old = mainForm;
+        if (old == null) return;
+        DisplayScale.UseDpi(NativeMethods.GetDpiForWindow(old.Handle));
+        float ratio = DisplayScale.Factor / old.LayoutFactor;
+        Rectangle bounds = old.WindowState == FormWindowState.Normal ? old.Bounds : old.RestoreBounds;
+
+        MainForm form = CreateMainWindow();
+        form.StartPosition = FormStartPosition.Manual;
+        form.Bounds = new Rectangle(bounds.Location, new Size((int)(bounds.Width * ratio), (int)(bounds.Height * ratio)));
+        if (old.WindowState == FormWindowState.Maximized) form.WindowState = FormWindowState.Maximized;
+        if (old.CurrentPage == MainPage.Monitor && old.SelectedMonitorId != null) form.ShowMonitor(old.SelectedMonitorId);
+        else form.ShowPage(old.CurrentPage);
+        form.Show();
+        old.Close();
+        form.Activate();
     }
 
     void CreatePopup()
@@ -102,6 +137,13 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     void ShowPopup()
     {
         if (popup.Visible || (DateTime.UtcNow - popupHiddenAt).TotalMilliseconds < ReopenGuardMilliseconds) return;
+        // With the app window open everything keeps its scale; otherwise the panel follows the tray's display.
+        if (mainForm == null) DisplayScale.UseDisplayAt(Cursor.Position);
+        if (popup.LayoutFactor != DisplayScale.Factor)
+        {
+            popup.Dispose();
+            CreatePopup();
+        }
         popup.ShowNear(Cursor.Position);
     }
 
@@ -129,6 +171,33 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         string text = off.Length > 0 ? TrayTitle + "\n" + string.Format(Loc.T("light.offTooltip"), string.Join(", ", off)) : TrayTitle;
         // NotifyIcon.Text is limited to 63 characters.
         trayIcon.Text = text.Length > 63 ? text.Substring(0, 62) + "…" : text;
+        UpdateBlackouts();
+    }
+
+    // One black cover per connected display whose light is off; covers of displays that came back on or left go away.
+    void UpdateBlackouts()
+    {
+        var dark = service.Monitors.Where(m => !service.IsLightOn(m.Id)).ToDictionary(m => m.Id, m => m.Bounds);
+        foreach (string id in blackouts.Keys.Where(id => !dark.ContainsKey(id)).ToList())
+        {
+            blackouts[id].Dispose();
+            blackouts.Remove(id);
+        }
+        foreach (KeyValuePair<string, Rectangle> display in dark)
+        {
+            BlackoutForm blackout;
+            if (blackouts.TryGetValue(display.Key, out blackout))
+            {
+                blackout.Bounds = display.Value;
+                continue;
+            }
+            blackout = new BlackoutForm(display.Value);
+            blackouts[display.Key] = blackout;
+            blackout.Show();
+            blackout.Bounds = display.Value; // Show can move a new window; put it back over its display
+        }
+        // The panel that switched a light off stays usable above the cover.
+        if (dark.Count > 0 && popup.Visible) popup.BringToFront();
     }
 
     void OpenSettings()
@@ -142,11 +211,12 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         get { return settings; }
     }
 
-    // Called by the Settings page on every change, which edits only the language and the shortcut; everything edited
+    // Called by the Settings page on every change, which edits only the language, theme and shortcut; everything edited
     // elsewhere (sync, peak brightness, locks, overview, lights) stays the live one.
     public void ApplySettings(AppSettings changed)
     {
         bool languageChanged = changed.Language != settings.Language;
+        bool themeChanged = changed.Theme != settings.Theme;
         bool shortcutChanged = changed.LightsShortcut != settings.LightsShortcut;
         changed.Sync = settings.Sync;
         changed.Luminance = settings.Luminance;
@@ -157,15 +227,22 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         Loc.Language = settings.Language;
         SaveSettings();
         if (shortcutChanged) RegisterLightsShortcut();
-        if (!languageChanged) return;
+        if (!languageChanged && !themeChanged) return;
+        if (themeChanged)
+        {
+            Theme.Choice = settings.Theme;
+            Theme.Refresh();
+        }
 
-        // Menus and windows are built with the language they started with; rebuild them once the current event has finished.
+        // Menus and windows are built with the language and theme they started with; rebuild them once the current
+        // event has finished.
         SynchronizationContext.Current.Post(delegate
         {
             ShowLightState();
             popup.Dispose();
             CreatePopup();
-            if (mainForm != null) mainForm.RebuildForLanguage();
+            if (themeChanged) ReplaceMainWindow();
+            else if (mainForm != null) mainForm.RebuildForLanguage();
         }, null);
     }
 

@@ -29,7 +29,7 @@ class MatchPatternForm : Form
     readonly FlowLayoutPanel patternButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty };
     readonly Label helpLabel = new Label { AutoSize = true, ForeColor = Theme.SecondaryText, Font = Theme.Caption, UseMnemonic = false };
     readonly Label statusLabel = new Label { AutoSize = true, ForeColor = Theme.Accent, UseMnemonic = false };
-    readonly Font labelFont = new Font("Segoe UI", 11f);
+    readonly Font labelFont = Theme.PointFont("Segoe UI", 11f);
     TestPattern pattern = TestPattern.White;
 
     public event Action<TestPattern> PatternRequested;
