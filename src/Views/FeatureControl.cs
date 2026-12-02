@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 // [−] slider [+] [value] for one monitor feature, optionally with a lock button. Every way of changing it moves one unit
@@ -55,7 +56,8 @@ class FeatureControl : TableLayoutPanel
             nitsLabel.Margin = new Padding(DisplayScale.Scale(6), 0, 0, 0);
             columns.Add(nitsLabel);
         }
-        valueControls.AddRange(columns);
+        // The estimate is information, not input; a disabled Label is drawn in the system grey, unreadable in dark mode.
+        valueControls.AddRange(columns.Where(c => c != nitsLabel));
         if (showsLockButton && range != null) columns.Add(CreateLockButton());
         ColumnCount = columns.Count;
         foreach (Control column in columns)

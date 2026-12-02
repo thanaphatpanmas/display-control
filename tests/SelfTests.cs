@@ -569,6 +569,7 @@ static class SelfTests
                 RenderForm(mainForm, "main-locked");
                 List<FeatureControl> controls = FindAll<FeatureControl>(mainForm);
                 Check(controls.Count(c => !c.Slider.Enabled) == 1 && controls.Single(c => !c.Slider.Enabled).IsLocked, "a locked slider is disabled; the others are not");
+                Check(FindAll<Label>(controls.Single(c => c.IsLocked)).All(l => l.Enabled), "the nits estimate of a locked slider stays enabled, so it keeps its readable colour");
                 Check(FindAll<ToggleSwitch>(mainForm).Count(t => !(t is LightSwitch)) == 2, "the Picture and Color sections each have a lock-all switch");
                 ToggleSwitch lockColor = FindAll<ToggleSwitch>(mainForm).Where(t => !(t is LightSwitch)).Last();
                 lockColor.Checked = true;

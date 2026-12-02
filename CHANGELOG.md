@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-02
 
 - **Overview** page, where the window now opens: every display with the sliders you choose to show (brightness by default; contrast and colour can be added). The tray panel shows the same sliders
 - **Light on/off** for each display on the Overview, its own page and the tray panel: off sets brightness to 0, on brings back the brightness it had (remembered across restarts)
