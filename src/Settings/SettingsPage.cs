@@ -1,0 +1,83 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+
+// The Settings page of the app window. Like Windows Settings, every change is applied at once; there is no OK button.
+class SettingsPage : StackPanel
+{
+    const int NarrowEditor = 160;
+
+    readonly AppSettings working;
+    readonly Action<AppSettings> apply;
+    readonly ThemedComboBox languageBox = new ThemedComboBox();
+    readonly ToggleSwitch startupSwitch = new ToggleSwitch();
+    bool isLoading;
+
+    public SettingsPage(AppSettings current, Action<AppSettings> apply, Action checkForUpdates)
+    {
+        working = current.Clone();
+        this.apply = apply;
+        Padding = new Padding(DisplayScale.Scale(32), DisplayScale.Scale(24), DisplayScale.Scale(32), DisplayScale.Scale(32));
+        MaxContentWidth = 900;
+
+        isLoading = true;
+        Controls.Add(TextLabels.Title(Loc.T("settings.title")));
+        AddGeneralSection();
+        AddAboutSection(checkForUpdates);
+        isLoading = false;
+    }
+
+    void AddGeneralSection()
+    {
+        Controls.Add(TextLabels.Section(Loc.T("settings.general")));
+
+        languageBox.Items.AddRange(new object[] { "English", "ไทย" });
+        languageBox.Width = DisplayScale.Scale(NarrowEditor);
+        languageBox.SelectedIndex = working.Language == "th" ? 1 : 0;
+        languageBox.SelectedIndexChanged += delegate
+        {
+            if (isLoading) return;
+            working.Language = languageBox.SelectedIndex == 1 ? "th" : "en";
+            apply(working.Clone());
+        };
+        AddCard(Glyphs.Globe, "settings.language", null, languageBox);
+
+        startupSwitch.Checked = StartupRegistration.IsEnabled;
+        SettingCard startupCard = AddCard(Glyphs.Power, "settings.startup", Loc.T("settings.startupHint"), startupSwitch);
+        startupSwitch.CheckedChanged += delegate
+        {
+            if (isLoading) return;
+            try
+            {
+                StartupRegistration.SetEnabled(startupSwitch.Checked);
+                startupCard.Description = Loc.T("settings.startupHint");
+            }
+            catch (UnauthorizedAccessException error)
+            {
+                startupCard.ShowError(string.Format(Loc.T("settings.startupError"), error.Message));
+            }
+        };
+    }
+
+    void AddAboutSection(Action checkForUpdates)
+    {
+        Controls.Add(TextLabels.Section(Loc.T("settings.about")));
+        var updateButton = new ThemedButton { Text = Loc.T("menu.checkUpdates"), Glyph = Glyphs.Sync };
+        updateButton.Size = updateButton.GetPreferredSize(Size.Empty);
+        updateButton.Click += delegate { checkForUpdates(); };
+        Controls.Add(new SettingCard(Glyphs.Info, AppInfo.Name + " " + AppInfo.Version, Loc.T("settings.aboutDescription"), updateButton));
+
+        var siteButton = new ThemedButton { Text = Loc.T("settings.openWebsite"), Glyph = Glyphs.OpenExternal };
+        siteButton.Size = siteButton.GetPreferredSize(Size.Empty);
+        siteButton.Click += delegate { Process.Start(new ProcessStartInfo(AppInfo.RepositoryUrl) { UseShellExecute = true }); };
+        Controls.Add(new SettingCard(Glyphs.Globe, Loc.T("settings.website"), AppInfo.RepositoryUrl, siteButton));
+    }
+
+    SettingCard AddCard(string glyph, string titleKey, string description, Control editor)
+    {
+        var card = new SettingCard(glyph, Loc.T(titleKey), description, editor);
+        Controls.Add(card);
+        return card;
+    }
+}

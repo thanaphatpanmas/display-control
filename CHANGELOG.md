@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
+
+## [1.1.0] - 2026-12-02
+
+- Windows 11 look throughout, following the Windows light/dark mode and accent colour: app window, tray panel, tray menu and the test-pattern controls
+- New app window layout: every display, Sync displays and Settings in a navigation pane; each display's picture, colour, estimated brightness and details as cards
+- Settings moved into the app window and apply immediately, with an About section (version, Check for Updates, website)
+- New app and tray icon: a monitor instead of a sun, since the app controls more than brightness
+- The project moved to [github.com/thanaphatpanmas/display-control](https://github.com/thanaphatpanmas/display-control); Check for Updates looks there
+
+## [1.0.0] - 2026-11-29
+
+First public release.
+
+- Brightness for every connected monitor: external monitors over DDC/CI, laptop screens through Windows (WMI)
+- Contrast and red/green/blue gain for external monitors that support them, each with its own sync
+- One-unit steps everywhere: arrow keys, `−`/`+` buttons, or type an exact value; `Page Up`/`Page Down` step by 10
+- Tray panel with a brightness slider per monitor; app window with brightness, contrast and monitor details (resolution, scale, refresh rate, position, rotation)
+- Sync displays: save match points where the monitors look the same, then moving one moves the others along the line through those points; brightness and contrast separately, switchable from the tray
+- Test patterns on every display at once (white, middle gray, dark gray, gray steps, contrast check, red, green, blue), each with that display's brightness and contrast controls and buttons to save match points
+- Estimated brightness in nits next to each brightness slider, from the monitor's reported HDR peak (EDID) or a peak you enter; "Start from estimates" creates brightness match points from it
+- Monitor model, maker code and year from the EDID in the details
+- The mouse wheel never changes a slider or value box, so scrolling can't change a setting by accident
+- Changes made in one window show up in the other immediately
+- Start when Windows starts (in the background, without opening the window)
+- English and Thai interface
+- "Check for Updates" in the tray menu
+- Unexpected errors are written to `%APPDATA%\Display Control\crash.log` and shown instead of closing silently
+- Installer (per-user, no administrator rights) and portable exe

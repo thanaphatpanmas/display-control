@@ -1,0 +1,681 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+// Runs without touching the mouse or keyboard and never changes a monitor setting: pure logic is asserted,
+// monitors are only read, and UI is rendered to PNG files in tests\out for inspection.
+static class SelfTests
+{
+    const int OffScreenCoordinate = -20000;
+    const int ShowNoActivate = 4;
+    const int HideWindow = 0;
+    const int RefreshTimeoutMilliseconds = 15000;
+
+    static readonly string OutputFolder = Path.Combine("tests", "out");
+    static readonly List<string> Failures = new List<string>();
+    static int checkCount;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ShowWindow(IntPtr windowHandle, int command);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PrintWindow(IntPtr windowHandle, IntPtr deviceContext, int flags);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmFlush();
+
+    const int PrintWindowRenderFullContent = 2;
+
+    // The app window's host; the tests only render, so changes are just remembered.
+    class TestHost : IMainWindowHost
+    {
+        public TestHost() { Settings = AppSettings.CreateDefault(); }
+        public AppSettings Settings { get; private set; }
+        public void ApplySettings(AppSettings settings) { Settings = settings; }
+        public void CheckForUpdates() { }
+    }
+
+    [STAThread]
+    static int Main()
+    {
+        NativeMethods.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        Application.EnableVisualStyles();
+        Directory.CreateDirectory(OutputFolder);
+
+        Run("Monitor ids", TestMonitorIds);
+        Run("Latest-value queue", TestLatestValueQueue);
+        Run("Sync mapping", TestSyncMapping);
+        Run("EDID", TestEdid);
+        Run("Brightness estimates", TestLuminance);
+        Run("Settings file", TestSettingsStore);
+        Run("Localisation", TestLocalisation);
+        Run("Update check", TestUpdateChecker);
+        Run("Unit slider", TestUnitSlider);
+        Run("Monitor service rules", TestMonitorServiceRules);
+        Run("Connected monitors (read only)", TestConnectedMonitors);
+        Run("Rendered forms", TestRenderedForms);
+
+        Console.WriteLine();
+        Console.WriteLine("{0} checks, {1} failed", checkCount, Failures.Count);
+        foreach (string failure in Failures) Console.WriteLine("  FAILED: " + failure);
+        return Failures.Count == 0 ? 0 : 1;
+    }
+
+    static void Run(string name, Action test)
+    {
+        Console.WriteLine("== " + name);
+        try
+        {
+            test();
+        }
+        catch (Exception error)
+        {
+            Check(false, name + " threw " + error.GetType().Name + ": " + error.Message);
+        }
+    }
+
+    static void Check(bool condition, string description)
+    {
+        checkCount++;
+        if (!condition) Failures.Add(description);
+        Console.WriteLine("  {0} {1}", condition ? "ok  " : "FAIL", description);
+    }
+
+    static void TestMonitorIds()
+    {
+        string fromWin32 = MonitorIds.FromInterfaceName(@"\\?\DISPLAY#GSM77F0#7&31cd2f54&0&UID520#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
+        string fromWmi = MonitorIds.FromWmiInstance(@"DISPLAY\GSM77F0\7&31cd2f54&0&UID520_0");
+        Check(fromWin32 == @"DISPLAY\GSM77F0\7&31CD2F54&0&UID520", "Win32 interface name becomes a device id: " + fromWin32);
+        Check(fromWin32 == fromWmi, "Win32 and WMI names of the same monitor match");
+        Check(MonitorIds.FromWmiInstance(@"DISPLAY\ARZ3201\7&31cd2f54&0&UID516_0") != fromWin32, "different monitors do not match");
+        Check(MonitorIds.FromInterfaceName("") == null && MonitorIds.FromWmiInstance(null) == null, "empty names give no id");
+    }
+
+    static void TestLatestValueQueue()
+    {
+        var queue = new LatestValueQueue<string>();
+        for (int value = 0; value <= 40; value++) queue.Put("a", value);
+        queue.Put("b", 7);
+        queue.Put("a", 99);
+        Check(queue.Count == 2, "41 drag values for one key collapse into one pending write");
+
+        string key;
+        int taken;
+        Check(queue.TryTake(out key, out taken) && key == "a" && taken == 99, "the first key queued is served first, with its newest value");
+        Check(queue.TryTake(out key, out taken) && key == "b" && taken == 7, "other keys keep their own value");
+        Check(!queue.TryTake(out key, out taken) && queue.Count == 0, "an empty queue yields nothing");
+        queue.Put("a", 1);
+        Check(queue.TryTake(out key, out taken) && taken == 1, "a key can be queued again after it was taken");
+    }
+
+    static Dictionary<string, int> Point(int first, int second)
+    {
+        return new Dictionary<string, int> { { "SAMPLE\\1", first }, { "SAMPLE\\2", second } };
+    }
+
+    static void TestSyncMapping()
+    {
+        var one = new[] { Point(20, 56) };
+        Check(SyncProfile.Map(one, "SAMPLE\\1", "SAMPLE\\2", 25, 100) == 61, "one point keeps the offset (20↔56: 25 → 61)");
+        Check(SyncProfile.Map(one, "SAMPLE\\2", "SAMPLE\\1", 50, 100) == 14, "the mapping works in both directions (56↔20: 50 → 14)");
+        Check(SyncProfile.Map(one, "SAMPLE\\1", "SAMPLE\\2", 90, 100) == 100 && SyncProfile.Map(one, "SAMPLE\\2", "SAMPLE\\1", 5, 100) == 0, "results are clamped to the target's range");
+
+        var three = new[] { Point(0, 20), Point(20, 56), Point(100, 100) };
+        Check(SyncProfile.Map(three, "SAMPLE\\1", "SAMPLE\\2", 20, 100) == 56, "a saved point maps exactly");
+        Check(SyncProfile.Map(three, "SAMPLE\\1", "SAMPLE\\2", 10, 100) == 38, "between points: 0↔20 and 20↔56 give 10 → 38");
+        Check(SyncProfile.Map(three, "SAMPLE\\1", "SAMPLE\\2", 60, 100) == 78, "between points: 20↔56 and 100↔100 give 60 → 78");
+        Check(SyncProfile.Map(three, "SAMPLE\\2", "SAMPLE\\1", 38, 100) == 10, "reverse direction inverts the curve (38 → 10)");
+        Check(SyncProfile.Map(new[] { Point(20, 40), Point(40, 60) }, "SAMPLE\\1", "SAMPLE\\2", 50, 100) == 70, "past the last point the last segment's slope continues");
+        Check(SyncProfile.Map(new[] { Point(20, 40), Point(20, 44) }, "SAMPLE\\1", "SAMPLE\\2", 20, 100) == 44, "a later point at the same level replaces the earlier one");
+        Check(SyncProfile.Map(three, "SAMPLE\\1", "SAMPLE\\9", 20, 100) == -1, "a monitor missing from every point is not mapped");
+
+        var profile = new SyncProfile();
+        var monitors = SampleMonitors();
+        profile.AddPoint(MonitorFeature.Brightness, Point(20, 56));
+        Check(profile.TargetsFor(MonitorFeature.Brightness, "SAMPLE\\1", 30, monitors).Count == 0, "nothing follows while sync is off");
+        profile.SetEnabled(MonitorFeature.Brightness, true);
+        List<KeyValuePair<string, int>> targets = profile.TargetsFor(MonitorFeature.Brightness, "SAMPLE\\1", 30, monitors);
+        Check(targets.Count == 1 && targets[0].Key == "SAMPLE\\2" && targets[0].Value == 66, "the matched monitor follows; the source and uncontrollable monitors don't");
+        Check(profile.TargetsFor(MonitorFeature.Contrast, "SAMPLE\\1", 30, monitors).Count == 0, "brightness and contrast sync are separate");
+        SyncProfile copy = profile.Clone();
+        profile.RemovePoint(MonitorFeature.Brightness, 0);
+        Check(!profile.IsEnabled(MonitorFeature.Brightness), "removing the last point switches sync off");
+        Check(copy.IsActive(MonitorFeature.Brightness) && copy.GetPoints(MonitorFeature.Brightness).Count == 1, "Clone is independent");
+    }
+
+    // A 256-byte EDID like an LG monitor's: base block with a name descriptor, then a CTA-861 block whose only data
+    // block is HDR static metadata with the given luminance code values (0 = absent).
+    static byte[] SampleEdid(byte maxCode, byte minCode)
+    {
+        var edid = new byte[256];
+        new byte[] { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 }.CopyTo(edid, 0);
+        edid[8] = 0x1E; edid[9] = 0x6D;          // "GSM"
+        edid[10] = 0xF0; edid[11] = 0x77;        // product 77F0
+        edid[17] = 33;                           // 2023
+        edid[57] = 0xFC;                         // monitor name descriptor at 54
+        System.Text.Encoding.ASCII.GetBytes("LG ULTRAFINE\n").CopyTo(edid, 59);
+        edid[126] = 1;
+        edid[128] = 0x02; edid[129] = 0x03; edid[130] = 4 + 7;
+        new byte[] { (7 << 5) | 6, 0x06, 0x05, 0x01, maxCode, maxCode, minCode }.CopyTo(edid, 132);
+        return edid;
+    }
+
+    static void TestEdid()
+    {
+        EdidInfo info = EdidInfo.Parse(SampleEdid(74, 56));
+        Check(info != null && info.ManufacturerId == "GSM" && info.ProductCode == 0x77F0 && info.Year == 2023, "decodes maker, product and year");
+        Check(info.ModelName == "LG ULTRAFINE", "reads the model name descriptor");
+        Check(Math.Abs(info.MaxLuminance.Value - 248.37) < 0.01, "HDR peak: code 74 → 50·2^(74/32) ≈ 248.4 nits (" + info.MaxLuminance + ")");
+        Check(Math.Abs(info.MinLuminance.Value - 0.1199) < 0.001, "HDR black: code 56 → max·(56/255)²/100 ≈ 0.12 nits (" + info.MinLuminance + ")");
+        Check(EdidInfo.Parse(SampleEdid(0, 0)).MaxLuminance == null, "a zero code value means the monitor didn't say");
+        byte[] baseOnly = SampleEdid(74, 56).Take(128).ToArray();
+        Check(EdidInfo.Parse(baseOnly).MaxLuminance == null && EdidInfo.Parse(baseOnly).ModelName == "LG ULTRAFINE", "without an extension block there is no luminance, but the rest is read");
+        Check(EdidInfo.Parse(new byte[10]) == null && EdidInfo.Parse(new byte[128]) == null && EdidInfo.Parse(null) == null, "rejects data that is not an EDID");
+        Check(EdidInfo.ReadFor(@"DISPLAY\NOPE\0") == null, "an unknown monitor id has no EDID");
+    }
+
+    static void TestLuminance()
+    {
+        Check(Math.Abs(Luminance.Estimate(20, 100, 0.099, 591) - 118.3) < 0.1, "estimate: 20 of 100 between 0.1 and 591 nits ≈ 118");
+        Check(Luminance.LevelFor(118.3, 100, 0.099, 591) == 20, "the level for an estimate inverts it");
+        Check(Luminance.LevelFor(5000, 100, 0, 591) == 100 && Luminance.LevelFor(-1, 100, 0, 591) == 0, "levels stay within range");
+
+        List<MonitorInfo> monitors = SampleMonitors();
+        var luminance = new Luminance();
+        Check(luminance.EstimateNits(monitors[0], 20) == null, "no estimate without a known peak");
+        monitors[0].Edid = EdidInfo.Parse(SampleEdid(74, 56));
+        Check(Math.Abs(luminance.EstimateNits(monitors[0], 100).Value - 248.37) < 0.01, "the EDID peak is used by default");
+        luminance.SetPeakOverride("sample\\1", 350);
+        Check(Math.Abs(luminance.EstimateNits(monitors[0], 100).Value - 350) < 1e-9, "a peak entered by the user wins (ids compare case-insensitively)");
+        luminance.SetPeakOverride("SAMPLE\\1", 0);
+        Check(luminance.GetPeakOverride("SAMPLE\\1") == null, "0 goes back to the reported value");
+        Check(luminance.EstimateNits(monitors[2], 50) == null, "no estimate for a monitor without brightness control");
+
+        Check(luminance.EstimatedMatchPoints(monitors.Take(2).ToList()) == null, "estimated sync needs a peak for every monitor");
+        luminance.SetPeakOverride("SAMPLE\\2", 600);
+        List<Dictionary<string, int>> points = luminance.EstimatedMatchPoints(monitors.Take(2).ToList());
+        Check(points != null && points.Count == 2 && points[0]["SAMPLE\\1"] == 0 && points[0]["SAMPLE\\2"] == 0, "first estimated point: both at 0");
+        Check(points[1]["SAMPLE\\1"] == 100 && points[1]["SAMPLE\\2"] == 41, "second: the dimmer monitor at 100 (≈248 nits), the brighter at the level giving the same (41)");
+        Luminance copy = luminance.Clone();
+        luminance.SetPeakOverride("SAMPLE\\2", null);
+        Check(copy.GetPeakOverride("SAMPLE\\2") == 600, "Clone is independent");
+    }
+
+    static void TestSettingsStore()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "display-control-test-" + Guid.NewGuid() + ".ini");
+        try
+        {
+            AppSettings settings = AppSettings.CreateDefault();
+            settings.Language = "th";
+            SettingsStore.Save(settings, path);
+            Check(SettingsStore.Load(path).Language == "th", "round-trips the language");
+
+            File.WriteAllLines(path, new[] { "Language=fr", "garbage line", "=x", "Unknown=1" });
+            Check(SettingsStore.Load(path).Language == AppSettings.CreateDefault().Language, "ignores an unsupported language and junk lines");
+            Check(SettingsStore.Load(path + ".missing").Language == AppSettings.CreateDefault().Language, "a missing file yields defaults");
+
+            string realId = @"DISPLAY\GSM77F0\7&31CD2F54&0&UID520";
+            settings.Sync.AddPoint(MonitorFeature.Brightness, new Dictionary<string, int> { { realId, 56 }, { @"\\.\DISPLAY1#0", 20 } });
+            settings.Sync.AddPoint(MonitorFeature.Brightness, new Dictionary<string, int> { { realId, 100 }, { @"\\.\DISPLAY1#0", 100 } });
+            settings.Sync.SetEnabled(MonitorFeature.Brightness, true);
+            settings.Luminance.SetPeakOverride(realId, 350);
+            settings.Sync.AddPoint(MonitorFeature.BlueGain, new Dictionary<string, int> { { realId, 43 }, { @"\\.\DISPLAY1#0", 50 } });
+            settings.Sync.SetEnabled(MonitorFeature.BlueGain, true);
+            SettingsStore.Save(settings, path);
+            AppSettings loaded = SettingsStore.Load(path);
+            Check(loaded.Luminance.GetPeakOverride(realId) == 350, "round-trips a peak brightness entered for a monitor");
+            Check(loaded.Sync.IsActive(MonitorFeature.BlueGain) && loaded.Sync.GetPoints(MonitorFeature.BlueGain)[0][realId] == 43 && !loaded.Sync.IsEnabled(MonitorFeature.RedGain), "round-trips colour sync per channel");
+            Check(loaded.Sync.IsActive(MonitorFeature.Brightness) && !loaded.Sync.IsEnabled(MonitorFeature.Contrast), "round-trips which features are synced");
+            Check(loaded.Sync.GetPoints(MonitorFeature.Brightness).Count == 2 && loaded.Sync.GetPoints(MonitorFeature.Brightness)[0][realId] == 56 && loaded.Sync.GetPoints(MonitorFeature.Brightness)[0][@"\\.\DISPLAY1#0"] == 20, "round-trips match points with real monitor ids");
+
+            File.WriteAllLines(path, new[] { "PeakNits.X=abc", "PeakNits.Y=-5", "PeakNits.=300", "Sync.Brightness=True", "SyncPoint.Brightness=A:1", "SyncPoint.Brightness=A:1|B:x", "SyncPoint.Contrast=A:-3|B:4", "SyncPoint.Gamma=A:1|B:2" });
+            AppSettings broken = SettingsStore.Load(path);
+            Check(broken.Sync.GetPoints(MonitorFeature.Brightness).Count == 0 && broken.Sync.GetPoints(MonitorFeature.Contrast).Count == 0, "drops points with one monitor, bad or negative levels, or an unknown feature");
+            Check(!broken.Sync.IsEnabled(MonitorFeature.Brightness), "sync stays off when none of its points could be read");
+            Check(!broken.Luminance.PeakOverrides.Any(), "ignores peak values that are not positive numbers or have no monitor");
+
+            AppSettings copy = settings.Clone();
+            copy.Language = "en";
+            copy.Sync.SetEnabled(MonitorFeature.Brightness, false);
+            Check(settings.Language == "th" && settings.Sync.IsEnabled(MonitorFeature.Brightness), "Clone is independent, including sync");
+            Check(StartupRegistration.CommandLine.EndsWith(" " + AppInfo.BackgroundArgument), "the Run value starts the app in the background");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    static void TestLocalisation()
+    {
+        var usedKeys = new HashSet<string>();
+        // Loc.T("key") directly, or a key handed to a helper that calls Loc.T, e.g. AddCard(Glyphs.Globe, "settings.language", ...).
+        // The literal must be the whole argument; "prefix." + value is covered by the enum loops below.
+        const string pattern = "(?:Loc\\.T|Add(?:Row|Card|Detail|Command))\\((?:[^\"()]*, )?\"([a-z]+\\.[A-Za-z.]*[A-Za-z])\"\\s*[,)]";
+        foreach (string file in Directory.GetFiles("src", "*.cs", SearchOption.AllDirectories))
+            foreach (Match match in Regex.Matches(File.ReadAllText(file), pattern))
+                usedKeys.Add(match.Groups[1].Value);
+        foreach (MonitorFeature feature in Enum.GetValues(typeof(MonitorFeature))) usedKeys.Add("feature." + feature);
+        foreach (MonitorBackend backend in Enum.GetValues(typeof(MonitorBackend))) usedKeys.Add("backend." + backend);
+        foreach (TestPattern testPattern in Enum.GetValues(typeof(TestPattern)))
+        {
+            usedKeys.Add("pattern." + testPattern);
+            usedKeys.Add("pattern.help." + testPattern);
+        }
+        // Keys chosen with ?: are not found by the pattern above.
+        foreach (string key in new[] { "control.decrease", "control.increase", "monitors.none", "monitors.loading", "crash.fatal", "crash.recovered", "common.on", "common.off" })
+            usedKeys.Add(key);
+
+        var known = new HashSet<string>(Loc.Keys);
+        string[] missing = usedKeys.Where(key => !known.Contains(key)).ToArray();
+        Check(missing.Length == 0, "every key used in code has a translation" + (missing.Length == 0 ? "" : ": " + string.Join(", ", missing)));
+        string[] unused = known.Where(key => !usedKeys.Contains(key)).ToArray();
+        Check(unused.Length == 0, "every translation is used" + (unused.Length == 0 ? "" : ": " + string.Join(", ", unused)));
+        Check(usedKeys.Count > 30, "found " + usedKeys.Count + " keys in use");
+
+        Loc.Language = "th";
+        Check(Loc.T("common.on") == "เปิด", "Thai text comes through the compiler intact");
+        Loc.Language = "en";
+        Check(Loc.T("common.on") == "On" && Loc.T("no.such.key") == "no.such.key", "English text, unknown keys echo back");
+    }
+
+    static void TestUpdateChecker()
+    {
+        Check(UpdateChecker.ParseTag("v1.2") == new Version(1, 2, 0) && UpdateChecker.ParseTag("1.2.3-beta") == new Version(1, 2, 3), "parses v-prefixed and pre-release tags");
+        Check(UpdateChecker.ParseTag("latest") == null && UpdateChecker.ParseTag(null) == null, "rejects tags that are not versions");
+        Check(UpdateChecker.ParseTag(AppInfo.Version) != null, "AppInfo.Version is a valid version");
+
+        string page = AppInfo.RepositoryUrl + "/releases/tag/v99.0.0";
+        UpdateChecker.Release newer = UpdateChecker.ParseRelease("{\"tag_name\":\"v99.0.0\",\"html_url\":\"" + page + "\",\"assets\":[]}");
+        Check(newer != null && newer.PageUrl == page && UpdateChecker.IsNewerThanCurrent(newer), "a higher release is offered");
+        UpdateChecker.Release same = UpdateChecker.ParseRelease("{\"tag_name\":\"v" + AppInfo.Version + "\",\"html_url\":\"" + page + "\"}");
+        Check(!UpdateChecker.IsNewerThanCurrent(same) && !UpdateChecker.IsNewerThanCurrent(null), "the same version or no release is not offered");
+        Check(UpdateChecker.ParseRelease("{\"tag_name\":\"v99.0.0\",\"html_url\":\"https://example.com/x\"}") == null, "ignores a page outside this repository");
+    }
+
+    static void TestUnitSlider()
+    {
+        using (var slider = new UnitSlider { Maximum = 100 })
+        {
+            int userChanges = 0;
+            slider.ValueChangedByUser += delegate { userChanges++; };
+            slider.Value = 20;
+            Check(userChanges == 0, "setting Value from code is not reported as a user change");
+            Check(slider.StepBy(1) && slider.Value == 21 && userChanges == 1, "one step moves exactly one unit");
+            Check(slider.StepBy(-1) && slider.Value == 20, "one step back returns to the previous value");
+            slider.Value = 100;
+            Check(!slider.StepBy(1) && slider.Value == 100 && userChanges == 2, "stepping past the maximum does nothing");
+            slider.Value = -5;
+            Check(slider.Value == 0, "values below zero are clamped");
+            slider.Maximum = 50;
+            slider.Value = 80;
+            Check(slider.Value == 50, "values above a lowered maximum are clamped");
+        }
+    }
+
+    static void TestMonitorServiceRules()
+    {
+        using (var service = new MonitorService())
+        {
+            SetMonitors(service, SampleMonitors());
+            string changed = null;
+            service.ValueChanged += delegate(string id, MonitorFeature feature, int value) { changed = id + "/" + feature + "/" + value; };
+
+            Check(Throws<ArgumentOutOfRangeException>(() => service.Set("SAMPLE\\1", MonitorFeature.Brightness, 101)), "rejects a value above the monitor's maximum");
+            Check(Throws<ArgumentOutOfRangeException>(() => service.Set("SAMPLE\\1", MonitorFeature.Brightness, -1)), "rejects a negative value");
+            Check(Throws<InvalidOperationException>(() => service.Set("SAMPLE\\3", MonitorFeature.Brightness, 10)), "rejects a monitor without control");
+            Check(Throws<InvalidOperationException>(() => service.Set("no such monitor", MonitorFeature.Contrast, 10)), "rejects an unknown monitor");
+            Check(changed == null, "rejected values are not announced");
+            // The sample monitor has no hardware behind it, so the write that follows fails harmlessly on the worker.
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 21);
+            Check(changed == "SAMPLE\\1/Brightness/21" && service.Monitors[0].Brightness.Current == 21, "an accepted value updates the snapshot and is announced at once");
+        }
+
+        using (var service = new MonitorService())
+        {
+            SetMonitors(service, SampleMonitors());
+            service.Sync = new SyncProfile();
+            service.Sync.AddPoint(MonitorFeature.Brightness, Point(0, 20));
+            service.Sync.AddPoint(MonitorFeature.Brightness, Point(100, 100));
+            service.Sync.SetEnabled(MonitorFeature.Brightness, true);
+            var announced = new List<string>();
+            service.ValueChanged += delegate(string id, MonitorFeature feature, int value) { announced.Add(id + "=" + value); };
+
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 40);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=40", "SAMPLE\\2=52" }), "with sync on, the matched monitor follows (0↔20, 100↔100: 40 → 52): " + string.Join(", ", announced));
+            announced.Clear();
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 40);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=40" }), "a follower already at its level is not written again");
+            announced.Clear();
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 51);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=51", "SAMPLE\\2=61" }), "one unit on the source moves the target by its mapped amount");
+            announced.Clear();
+            service.SetWithoutSync("SAMPLE\\1", MonitorFeature.Brightness, 30);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=30" }), "calibration moves one monitor only");
+            announced.Clear();
+            service.Set("SAMPLE\\2", MonitorFeature.Brightness, 61);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\2=61", "SAMPLE\\1=51" }), "any monitor can lead");
+            announced.Clear();
+            service.Sync.SetEnabled(MonitorFeature.Brightness, false);
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 70);
+            Check(announced.Count == 1, "turning sync off stops the others following");
+
+            // Colour channels sync on their own: red follows red, and blue stays where it is.
+            service.Sync.AddPoint(MonitorFeature.RedGain, Point(45, 50));
+            service.Sync.SetEnabled(MonitorFeature.RedGain, true);
+            announced.Clear();
+            service.Set("SAMPLE\\1", MonitorFeature.RedGain, 40);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=40", "SAMPLE\\2=45" }) && service.Monitors[1].GetFeature(MonitorFeature.BlueGain).Current == 43, "red sync moves only the other monitor's red (offset 45↔50: 40 → 45)");
+
+            int notified = 0;
+            service.SettingsChanged += delegate { notified++; };
+            service.Sync = new SyncProfile();
+            Check(service.SaveMatchPoint(MonitorFeature.Brightness) == 1 && service.Sync.IsActive(MonitorFeature.Brightness) && notified == 1, "saving the first match point switches sync on and announces it");
+            Dictionary<string, int> saved = service.Sync.GetPoints(MonitorFeature.Brightness)[0];
+            Check(saved.Count == 2 && saved["SAMPLE\\1"] == 70 && saved["SAMPLE\\2"] == 61, "a match point holds every monitor that has the feature, at its current level");
+            Check(service.SaveMatchPoint(MonitorFeature.Contrast) == 0 && notified == 1, "contrast needs two monitors with contrast; nothing is saved");
+        }
+    }
+
+    // Reads the real monitors without changing anything. CI machines usually have none that answer DDC/CI.
+    static void TestConnectedMonitors()
+    {
+        using (var service = new MonitorService())
+        {
+            bool done = false;
+            service.MonitorsChanged += delegate { done = true; };
+            service.Refresh();
+            // Results are posted to this thread's WinForms context, so keep pumping messages while waiting.
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(RefreshTimeoutMilliseconds);
+            while (!done && DateTime.UtcNow < deadline)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+            Check(done, "a refresh finishes");
+            foreach (MonitorInfo monitor in service.Monitors)
+            {
+                Console.WriteLine("       {0}: {1}x{2} @{3} Hz, {4}%, {5}, brightness {6}, contrast {7}", monitor.Name, monitor.Bounds.Width, monitor.Bounds.Height, monitor.RefreshRate, monitor.ScalePercent, monitor.Backend,
+                    monitor.Brightness == null ? "-" : monitor.Brightness.Current + "/" + monitor.Brightness.Maximum,
+                    monitor.Contrast == null ? "-" : monitor.Contrast.Current + "/" + monitor.Contrast.Maximum);
+                EdidInfo edid = monitor.Edid;
+                Console.WriteLine("         EDID: {0}", edid == null ? "none" : string.Format("{0} {1:X4} '{2}' {3}, peak {4} nits, black {5} nits", edid.ManufacturerId, edid.ProductCode, edid.ModelName, edid.Year,
+                    edid.MaxLuminance.HasValue ? edid.MaxLuminance.Value.ToString("0.#") : "-", edid.MinLuminance.HasValue ? edid.MinLuminance.Value.ToString("0.###") : "-"));
+            }
+            Check(service.Monitors.Select(m => m.Id).Distinct().Count() == service.Monitors.Count, "found " + service.Monitors.Count + " monitor(s), each with its own id");
+            Check(service.Monitors.Count(m => m.IsPrimary) <= 1, "at most one main display");
+        }
+    }
+
+    static void TestRenderedForms()
+    {
+        var host = new TestHost();
+        using (var service = new MonitorService())
+        {
+            List<MonitorInfo> sample = SampleMonitors();
+            sample[0].Edid = EdidInfo.Parse(SampleEdid(74, 56));
+            sample[1].Edid = EdidInfo.Parse(SampleEdid(0, 0)); // reports no luminance
+            service.Luminance = new Luminance();
+            service.Luminance.SetPeakOverride("SAMPLE\\2", 300);
+            SetMonitors(service, sample);
+            foreach (bool isDark in new[] { false, true })
+            {
+                Theme.Override(isDark);
+                string theme = isDark ? "dark" : "light";
+                foreach (string language in new[] { "en", "th" })
+                {
+                    Loc.Language = language;
+                    using (var mainForm = new MainForm(service, host))
+                    {
+                        RenderForm(mainForm, "main-" + language + "-" + theme);
+                        RenderScrolled(mainForm, "main-" + language + "-" + theme);
+                        mainForm.ShowSettingsPage();
+                        RenderForm(mainForm, "settings-" + language + "-" + theme);
+                    }
+                    using (var popup = new TrayPopupForm(service))
+                        RenderForm(popup, "tray-panel-" + language + "-" + theme);
+                    using (ContextMenuStrip menu = BuildTrayLikeMenu())
+                        RenderMenu(menu, "tray-menu-" + language + "-" + theme);
+                }
+            }
+            Theme.Override(false);
+            Loc.Language = "en";
+
+            service.Sync = new SyncProfile();
+            foreach (string language in new[] { "en", "th" })
+            {
+                Loc.Language = language;
+                using (var mainForm = new MainForm(service, host))
+                {
+                    mainForm.ShowSyncPage();
+                    RenderForm(mainForm, "sync-empty-" + language);
+                }
+            }
+            Loc.Language = "en";
+            service.Sync.AddPoint(MonitorFeature.Brightness, Point(5, 30));
+            service.Sync.AddPoint(MonitorFeature.Brightness, Point(20, 56));
+            service.Sync.AddPoint(MonitorFeature.Brightness, Point(80, 100));
+            service.Sync.SetEnabled(MonitorFeature.Brightness, true);
+            foreach (bool isDark in new[] { false, true })
+            {
+                Theme.Override(isDark);
+                using (var mainForm = new MainForm(service, host))
+                {
+                    mainForm.ShowSyncPage();
+                    RenderForm(mainForm, "sync-points-" + (isDark ? "dark" : "light"));
+                    RenderScrolled(mainForm, "sync-points-" + (isDark ? "dark" : "light"));
+                    Check(FindAll<FeatureControl>(mainForm).Count == 8, "the sync page has a slider per monitor for brightness and each colour (contrast needs two monitors)");
+                    Check(FindAll<ListBox>(mainForm).Single(l => l.Enabled).Items.Count == 3, "the sync page lists the saved brightness points");
+                    mainForm.ShowMonitor("SAMPLE\\1");
+                    RenderForm(mainForm, "main-synced-" + (isDark ? "dark" : "light"));
+                }
+            }
+            Theme.Override(false);
+            using (var popup = new TrayPopupForm(service))
+            {
+                RenderForm(popup, "tray-panel-synced");
+                Check(FindAll<CheckBox>(popup).Count(box => box.Checked) == 1, "the tray panel offers the sync switch once points exist");
+            }
+            service.Sync = new SyncProfile();
+
+            // Rendered off-screen like the other forms; the sample monitor is 1920 × 1080.
+            foreach (string language in new[] { "en", "th" })
+            {
+                Loc.Language = language;
+                using (var patternForm = new MatchPatternForm(service, sample[0]))
+                {
+                    patternForm.Bounds = sample[1].Bounds;
+                    foreach (TestPattern pattern in Enum.GetValues(typeof(TestPattern)))
+                    {
+                        if (language == "th" && pattern != TestPattern.White) continue;
+                        patternForm.ShowPattern(pattern);
+                        RenderForm(patternForm, "pattern-" + pattern + "-" + language);
+                    }
+                    Check(patternForm.Pattern == TestPattern.White || language == "en", "pattern windows switch patterns");
+                    Check(FindAll<FeatureControl>(patternForm).Count == 5, "the pattern window has brightness, contrast and RGB for its monitor");
+                    patternForm.ControlsVisible = false;
+                    RenderForm(patternForm, "pattern-hidden-controls-" + language);
+                }
+            }
+            Loc.Language = "en";
+
+            using (var mainForm = new MainForm(service, host))
+            {
+                mainForm.ShowMonitor("SAMPLE\\3");
+                RenderForm(mainForm, "main-unsupported-monitor");
+                Check(FindAll<FeatureControl>(mainForm).Count == 0, "a monitor without control shows no sliders");
+                mainForm.ShowMonitor("SAMPLE\\2");
+                Check(FindAll<FeatureControl>(mainForm).Count == 5, "a DDC/CI monitor shows brightness, contrast and RGB");
+                Check(FindAll<FeatureControl>(mainForm).Count(c => !c.Slider.Enabled) == 1, "contrast is disabled where the monitor lacks it");
+                mainForm.ShowMonitor("SAMPLE\\1");
+                mainForm.ShowMonitor("SAMPLE\\2");
+                // A failed write after switching pages used to hit an error label disposed with the previous page.
+                typeof(MainForm).GetMethod("ShowWriteError", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(mainForm, new object[] { "SAMPLE\\2", MonitorFeature.Brightness, "test" });
+                Check(FindAll<Label>(mainForm).Any(l => !l.IsDisposed && l.ForeColor == Theme.Danger && l.Text.EndsWith(": test")), "a write error still shows after switching monitors");
+
+                mainForm.ShowSettingsPage();
+                host.Settings.Language = "en";
+                Loc.Language = "th";
+                mainForm.RebuildForLanguage();
+                Check(mainForm.CurrentPage == MainPage.Settings && FindAll<Label>(mainForm).Any(l => l.Text == Loc.T("settings.title")), "a language change rebuilds the window on the same page");
+                Loc.Language = "en";
+            }
+        }
+
+        using (Icon trayIcon = TrayIcons.CreateAppIcon())
+            SaveEnlarged(trayIcon.ToBitmap(), "tray-icon");
+        using (var icon = new Icon(Path.Combine("assets", "DisplayControl.ico"), 256, 256))
+            icon.ToBitmap().Save(Path.Combine(OutputFolder, "app-icon.png"));
+        Check(true, "forms rendered to " + OutputFolder);
+    }
+
+    // The same items as the real tray menu, without a running app behind them.
+    static ContextMenuStrip BuildTrayLikeMenu()
+    {
+        ContextMenuStrip menu = ThemedMenu.Create();
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.open"), Glyphs.Monitor, null).Font = Theme.BodyStrong;
+        menu.Items.Add(new ToolStripSeparator());
+        ToolStripMenuItem synced = ThemedMenu.AddItem(menu.Items, string.Format(Loc.T("menu.syncFeature"), Loc.T("feature.Brightness")), null, null);
+        synced.Checked = true;
+        ThemedMenu.AddItem(menu.Items, string.Format(Loc.T("menu.syncFeature"), Loc.T("feature.Contrast")), null, null).Enabled = false;
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.sync"), Glyphs.Sync, null);
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.patterns"), Glyphs.Picture, null);
+        menu.Items.Add(new ToolStripSeparator());
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.settings"), Glyphs.Settings, null);
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.checkUpdates"), Glyphs.Refresh, null);
+        menu.Items.Add(new ToolStripSeparator());
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.exit"), Glyphs.Close, null);
+        return menu;
+    }
+
+    static void RenderMenu(ContextMenuStrip menu, string name)
+    {
+        menu.Show(new System.Drawing.Point(OffScreenCoordinate, OffScreenCoordinate));
+        Application.DoEvents();
+        using (var bitmap = new Bitmap(menu.Width, menu.Height))
+        {
+            menu.DrawToBitmap(bitmap, new Rectangle(0, 0, menu.Width, menu.Height));
+            bitmap.Save(Path.Combine(OutputFolder, name + ".png"));
+        }
+        menu.Close();
+    }
+
+    // Saves the rest of a long page, one screen at a time.
+    static void RenderScrolled(MainForm form, string name)
+    {
+        StackPanel page = FindAll<StackPanel>(form).Last(p => p.Dock == DockStyle.Fill && p.Parent != null && p.Parent.Dock == DockStyle.Fill);
+        int screen = 1;
+        while (page.VerticalScroll.Visible && page.VerticalScroll.Value + page.ClientSize.Height < page.DisplayRectangle.Height)
+        {
+            page.AutoScrollPosition = new System.Drawing.Point(0, -page.AutoScrollPosition.Y + page.ClientSize.Height);
+            screen++;
+            RenderForm(form, name + "-" + screen);
+            if (screen > 6) break;
+        }
+        page.AutoScrollPosition = System.Drawing.Point.Empty;
+    }
+
+    // 1: brightness, contrast and RGB. 2: brightness and RGB, no contrast. 3: nothing controllable.
+    static List<MonitorInfo> SampleMonitors()
+    {
+        var monitors = new List<MonitorInfo>
+        {
+            new MonitorInfo { Id = "SAMPLE\\1", Name = "Studio Display 27", IsPrimary = true, Bounds = new Rectangle(0, 0, 3840, 2160), ScalePercent = 150, RefreshRate = 144, Backend = MonitorBackend.DdcCi, Brightness = new FeatureRange(20, 100), Contrast = new FeatureRange(45, 100) },
+            new MonitorInfo { Id = "SAMPLE\\2", Name = "Portable 15.6", Bounds = new Rectangle(-1920, 0, 1920, 1080), ScalePercent = 100, RefreshRate = 60, Backend = MonitorBackend.DdcCi, Brightness = new FeatureRange(60, 100) },
+            new MonitorInfo { Id = "SAMPLE\\3", Name = "Generic PnP Monitor", Bounds = new Rectangle(3840, 0, 2560, 1440), ScalePercent = 125, RefreshRate = 60, Backend = MonitorBackend.None }
+        };
+        int[][] gains = { new[] { 45, 50, 50 }, new[] { 50, 50, 43 } };
+        for (int monitor = 0; monitor < 2; monitor++)
+            for (int channel = 0; channel < 3; channel++)
+                monitors[monitor].SetFeature(MonitorInfo.ColorFeatures[channel], new FeatureRange(gains[monitor][channel], 100));
+        return monitors;
+    }
+
+    static void SetMonitors(MonitorService service, IList<MonitorInfo> monitors)
+    {
+        typeof(MonitorService).GetProperty("Monitors").SetValue(service, monitors);
+        typeof(MonitorService).GetProperty("HasLoaded").SetValue(service, true);
+    }
+
+    static bool Throws<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+            return false;
+        }
+        catch (T)
+        {
+            return true;
+        }
+    }
+
+    static List<T> FindAll<T>(Control root) where T : Control
+    {
+        var found = new List<T>();
+        foreach (Control child in root.Controls)
+        {
+            var match = child as T;
+            if (match != null) found.Add(match);
+            found.AddRange(FindAll<T>(child));
+        }
+        return found;
+    }
+
+    static void RenderForm(Form form, string name)
+    {
+        // Child controls only paint once the window is shown, so it is shown far off-screen without activation.
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new Point(OffScreenCoordinate, OffScreenCoordinate);
+        form.CreateControl();
+        ShowWindow(form.Handle, ShowNoActivate);
+        Application.DoEvents();
+        form.PerformLayout();
+        form.Refresh();
+        // PrintWindow reads what DWM has composed (including the themed title bar), so wait for it to catch up with the paint.
+        DwmFlush();
+        DwmFlush();
+        using (var bitmap = new Bitmap(form.Width, form.Height))
+        {
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+            {
+                IntPtr deviceContext = graphics.GetHdc();
+                bool printed = PrintWindow(form.Handle, deviceContext, PrintWindowRenderFullContent);
+                graphics.ReleaseHdc(deviceContext);
+                if (!printed || IsBlank(bitmap)) form.DrawToBitmap(bitmap, new Rectangle(0, 0, form.Width, form.Height));
+            }
+            bitmap.Save(Path.Combine(OutputFolder, name + ".png"));
+        }
+        ShowWindow(form.Handle, HideWindow);
+    }
+
+    // Samples the middle row; a window DWM hasn't composed yet comes back solid black.
+    static bool IsBlank(Bitmap bitmap)
+    {
+        int y = bitmap.Height / 2;
+        for (int x = 0; x < bitmap.Width; x += 7)
+            if (bitmap.GetPixel(x, y).ToArgb() != Color.Black.ToArgb()) return false;
+        return true;
+    }
+
+    static void SaveEnlarged(Bitmap icon, string name)
+    {
+        using (var enlarged = new Bitmap(icon.Width * 8, icon.Height * 8))
+        using (Graphics graphics = Graphics.FromImage(enlarged))
+        {
+            graphics.Clear(Color.DimGray);
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.DrawImage(icon, 0, 0, enlarged.Width, enlarged.Height);
+            enlarged.Save(Path.Combine(OutputFolder, name + ".png"));
+        }
+    }
+}

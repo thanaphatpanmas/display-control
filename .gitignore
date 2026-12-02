@@ -1,0 +1,5 @@
+tests/out/
+tests/SelfTests.exe
+DisplayControl.exe
+dist/
+release-notes.md
