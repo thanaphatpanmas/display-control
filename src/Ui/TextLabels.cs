@@ -14,7 +14,7 @@ static class TextLabels
         return Create(text, Theme.BodyStrong, Theme.Text, new Padding(0, DisplayScale.Scale(20), 0, DisplayScale.Scale(8)));
     }
 
-    // Notes wrap: several of this app's explanations are a few sentences long.
+    // Notes wrap: some explanations are a few sentences long.
     public static Label Note(string text)
     {
         return new WrappingLabel

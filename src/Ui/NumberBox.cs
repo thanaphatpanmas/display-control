@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Windows.Forms;
 
 // Digits-only text box with a range, stepped by the arrow keys (replaces NumericUpDown, whose spin buttons can't be themed).
-// The wheel never changes it, so scrolling past it can't change a monitor setting.
+// The wheel never changes it, so scrolling the page past it can't change a setting by accident.
 class NumberBox : TextBox
 {
     int minimum;
