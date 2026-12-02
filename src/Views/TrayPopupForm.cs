@@ -17,6 +17,8 @@ class TrayPopupForm : Form
     readonly int contentWidth = DisplayScale.Scale(380);
     readonly int padding = DisplayScale.Scale(12);
 
+    readonly Timer dismissInactivePopup = new Timer { Interval = 25 };
+    bool showWithoutActivation;
     string shownFeatures;
 
     public event Action OpenRequested;
@@ -39,6 +41,7 @@ class TrayPopupForm : Form
         Text = AppInfo.Name;
         content.Padding = new Padding(0, padding / 2, 0, padding / 2);
         Controls.Add(content);
+        dismissInactivePopup.Tick += DismissInactivePopup;
 
         service.MonitorsChanged += Rebuild;
         service.WriteFailed += ShowWriteError;
@@ -62,8 +65,10 @@ class TrayPopupForm : Form
         Theme.RoundCorners(Handle); // ignored before Windows 11
     }
 
-    // Opens next to the point that was clicked (the tray icon), inside that screen's working area.
-    public void ShowNear(Point anchor)
+    protected override bool ShowWithoutActivation { get { return showWithoutActivation; } }
+
+    // Opens next to the clicked tray icon, inside that screen's working area.
+    public void ShowNear(Point anchor, bool activate)
     {
         Rectangle area = Screen.FromPoint(anchor).WorkingArea;
         int x = anchor.X - Width / 2;
@@ -73,8 +78,10 @@ class TrayPopupForm : Form
         y = Math.Max(area.Top + Gap, Math.Min(y, area.Bottom - Height - Gap));
         Location = new Point(x, y);
         errorLabel.Visible = false;
+        showWithoutActivation = !activate;
         Show();
-        Activate();
+        if (activate) Activate();
+        else dismissInactivePopup.Start();
         service.Refresh(); // values may have changed with the monitor's own buttons
     }
 
@@ -210,10 +217,32 @@ class TrayPopupForm : Form
         const int WM_ACTIVATE = 0x0006;
         if (m.Msg == WM_ACTIVATE && ((int)m.WParam & 0xFFFF) == 0 && IsHiddenWindowOfThisApp(m.LParam))
         {
-            BeginInvoke((Action)Activate);
+            if (!showWithoutActivation || ContainsFocus) BeginInvoke((Action)Activate);
             return;
         }
         base.WndProc(ref m);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int key);
+
+    void DismissInactivePopup(object sender, EventArgs e)
+    {
+        if (GetAsyncKeyState((int)Keys.Escape) < 0 ||
+            (Control.MouseButtons != MouseButtons.None && !Bounds.Contains(Cursor.Position)))
+            Hide();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        if (!Visible) dismissInactivePopup.Stop();
+        base.OnVisibleChanged(e);
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        dismissInactivePopup.Stop();
+        base.OnActivated(e);
     }
 
     static bool IsHiddenWindowOfThisApp(IntPtr windowHandle)
@@ -247,6 +276,7 @@ class TrayPopupForm : Form
     {
         if (disposing)
         {
+            dismissInactivePopup.Dispose();
             service.MonitorsChanged -= Rebuild;
             service.WriteFailed -= ShowWriteError;
             service.SettingsChanged -= OnSettingsChanged;

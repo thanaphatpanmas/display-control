@@ -38,7 +38,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
 
         trayIcon.Icon = appIcon;
         trayIcon.Text = TrayTitle;
-        trayIcon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) TogglePopup(); };
+        trayIcon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) TogglePopup(e.Button == MouseButtons.Left); };
         CreatePopup();
         trayIcon.Visible = true;
         lightsHotkey.Pressed += service.ToggleAllLights;
@@ -92,10 +92,10 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         popup.VisibleChanged += delegate { if (!popup.Visible) popupHiddenAt = DateTime.UtcNow; };
     }
 
-    void TogglePopup()
+    void TogglePopup(bool activate)
     {
         if (popup.Visible || (DateTime.UtcNow - popupHiddenAt).TotalMilliseconds < ReopenGuardMilliseconds) return;
-        popup.ShowNear(Cursor.Position);
+        popup.ShowNear(Cursor.Position, activate);
     }
 
     // The panel, the pages and the service share these objects, so a change made anywhere is the one that is saved.
