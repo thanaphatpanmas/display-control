@@ -35,6 +35,7 @@ class FeatureRange
 class MonitorInfo
 {
     public static readonly MonitorFeature[] AllFeatures = (MonitorFeature[])Enum.GetValues(typeof(MonitorFeature));
+    public static readonly MonitorFeature[] PictureFeatures = { MonitorFeature.Brightness, MonitorFeature.Contrast };
     public static readonly MonitorFeature[] ColorFeatures = { MonitorFeature.RedGain, MonitorFeature.GreenGain, MonitorFeature.BlueGain };
 
     readonly Dictionary<MonitorFeature, FeatureRange> features = new Dictionary<MonitorFeature, FeatureRange>();

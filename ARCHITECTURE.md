@@ -15,7 +15,9 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | Mouse wheel goes to the control under the pointer | `Common/MouseWheelRedirect` (message filter installed in `Program`) |
 | Brightness of a laptop's built-in screen | `WmiMonitors.SetBrightness` (`WmiMonitorBrightnessMethods`) |
 | One-unit steps: arrows, `−`/`+`, typed value (the wheel never changes a value); `Page Up`/`Page Down` = 10 | `Views/UnitSlider` + `Views/FeatureControl` |
-| Sync displays: match points, followers move along the curve through them | `Monitors/SyncProfile` (mapping) + `MonitorService.Set` (applies it) + `Views/SyncPage` (calibration UI) |
+| Sync brightness: match points, followers move along the curve through them | `Monitors/SyncProfile` (mapping) + `MonitorService.Set` (applies it) + `Views/SyncPage` (calibration UI) |
+| Locks per monitor and setting | `Monitors/FeatureLocks` + `MonitorService.SetWithoutSync` (refuses) + `Views/FeatureControl` (disables) |
+| Light on/off and its global shortcut | `MonitorService.SetLight` / `ToggleAllLights` (brightness 0, remembered level) + `Common/GlobalHotkey` (`RegisterHotKey`) |
 | Test patterns on every display for matching by eye | `Views/MatchSession` (one window per monitor, shared pattern) + `Views/MatchPatternForm` (pattern + that monitor's controls) |
 | Model and reported luminance from the EDID | `Monitors/EdidInfo` (reads `HKLM\SYSTEM\CurrentControlSet\Enum\<id>\Device Parameters\EDID`) |
 | "≈ nits" estimates, peak override, estimated match points | `Monitors/Luminance` + `FeatureControl` (label) + `MainForm` (Estimated brightness section) |
@@ -48,7 +50,9 @@ flowchart TD
 
 A DDC/CI call goes over the display cable and takes tens of milliseconds, far slower than a slider drag produces values. So `Set` updates the in-memory snapshot and every open view immediately, and the worker writes only the newest pending value per monitor and feature. Two writes never overlap, and a refresh never destroys a physical-monitor handle that a write is using.
 
-**Sync.** One unit is a different amount of light on each monitor model, so sync does not copy numbers. The user saves *match points* (the levels at which the monitors looked the same) on the Sync page, whose sliders call `SetWithoutSync`. Everywhere else `Set` asks `SyncProfile.TargetsFor` where the other monitors should be: piecewise-linear through the (source level, follower level) pairs of the saved points, continued past the ends with the nearest segment's slope and clamped to the follower's range; with a single point that is a constant offset. Any monitor can lead, followers already at their target are not written, and the follower writes go through the same latest-value queue as the leader's.
+**Sync.** Only brightness syncs. One unit is a different amount of light on each monitor model, so sync does not copy numbers. The user saves *match points* (the levels at which the monitors looked the same) on the Sync page, whose sliders call `SetWithoutSync`. Everywhere else `Set` asks `SyncProfile.TargetsFor` where the other monitors should be: piecewise-linear through the (source level, follower level) pairs of the saved points, continued past the ends with the nearest segment's slope and clamped to the follower's range; with a single point that is a constant offset. Any monitor can lead, followers already at their target are not written, locked followers and followers whose light is off are skipped, and the follower writes go through the same latest-value queue as the leader's.
+
+**Locks and lights.** A lock (`FeatureLocks`, per monitor id and feature) makes `SetWithoutSync` ignore the change and disables the control. Switching a light off stores the current brightness in `LightsOff` and writes 0; on writes the stored level back. Both go around the lock on purpose, so a locked level is exactly what the light returns to. Raising the brightness by hand while a light is off forgets the stored level.
 
 **Estimated nits.** Monitors don't report how much light a brightness level gives. `EdidInfo` reads the CTA-861 HDR static metadata block (peak = 50·2^(CV/32) nits, black = peak·(CV/255)²/100), which HDR-capable monitors include; the user can override the peak per monitor. `Luminance` then assumes a straight line from black at 0 to the peak at the maximum. "Start from estimates" writes two brightness match points from that line (all at 0; the dimmest monitor's peak), so sync follows the estimates until the user saves better points by eye. Contrast has no physical scale, so it gets no estimate.
 
@@ -83,7 +87,8 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   ├── WmiMonitors.cs              # Friendly names for all monitors; brightness of built-in panels
 │   │   ├── MonitorIds.cs               # One id from either a Win32 interface name or a WMI instance name
 │   │   ├── LatestValueQueue.cs         # Pending writes that keep only the newest value per key
-│   │   ├── SyncProfile.cs              # Sync on/off and match points per feature; maps a leader's level to each follower's
+│   │   ├── SyncProfile.cs              # Brightness sync on/off and match points; maps a leader's level to each follower's
+│   │   ├── FeatureLocks.cs             # Which settings are locked on which monitor
 │   │   ├── EdidInfo.cs                 # EDID parser: maker, product, model name, year, HDR peak/black luminance
 │   │   └── Luminance.cs                # Peak overrides; level ↔ estimated nits; estimated match points
 │   │
@@ -96,7 +101,6 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   ├── InputFrame.cs               # Rounded text-field frame with the accent underline around a borderless TextBox
 │   │   ├── NumberBox.cs                # Digits-only box with a range; arrow keys step by 1, the wheel never changes it
 │   │   ├── ThemedComboBox.cs           # Drop-down list painted in the theme; the wheel scrolls the page unless it is open
-│   │   ├── ThemedMenu.cs               # Context-menu factory and renderer (tray menu)
 │   │   ├── StackPanel.cs               # Scrolling column for pages
 │   │   ├── SettingCard.cs              # One settings row: icon, title, description, editor on the right
 │   │   ├── CardPanel.cs                # Rounded card that hosts other controls
@@ -107,10 +111,13 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Views/                          # Windows and controls that show monitors
 │   │   ├── UnitSlider.cs               # Owner-drawn slider: 1 unit per arrow key, 10 per page key, ignores the wheel, accessible value
 │   │   ├── FeatureControl.cs           # − slider + value box for one monitor feature; follows changes from other windows
-│   │   ├── TrayPopupForm.cs            # Tray panel: brightness per monitor, sync switch, Open / Sync / Settings / Exit; hides when it loses focus
-│   │   ├── MainForm.cs                 # App window: navigation pane (displays, Sync, Settings) and the display page (picture, colour, estimated brightness, details)
+│   │   ├── TrayPopupForm.cs            # Tray panel (left or right click): light switch and Overview sliders per monitor, Open / Settings / Check for Updates / Exit; hides when it loses focus
+│   │   ├── MainForm.cs                 # App window: navigation pane (Overview, displays, Sync, Settings) and the display page (light, picture, colour, estimated brightness, details)
 │   │   ├── IMainWindowHost.cs          # What the app window needs from the running app (implemented by TrayApplicationContext)
-│   │   ├── SyncPage.cs                 # Calibration: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
+│   │   ├── SyncPage.cs                 # Brightness sync in three steps: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
+│   │   ├── OverviewPage.cs             # Every monitor with its light switch and the chosen sliders; the choice also drives the tray panel
+│   │   ├── FeatureCards.cs             # Slider cards and "Lock all" section headers shared by the Overview and a display's page
+│   │   ├── LightSwitch.cs              # Light on/off switch for one monitor
 │   │   ├── MatchPatternForm.cs         # Full-screen test pattern on one monitor (+ TestPattern) with that monitor's controls and save buttons
 │   │   └── MatchSession.cs             # Opens a pattern window on every controllable monitor and keeps them in step; ends if monitors change
 │   │
@@ -158,7 +165,8 @@ Where the tool reads, writes or registers anything once it is running. This is t
 
 %APPDATA%\
 └── Display Control\
-    ├── settings.ini                    # Key=Value lines: Language; Sync.<Feature>=True|False; one SyncPoint.<Feature>=<monitor id>:<level>|… line per match point;
+    ├── settings.ini                    # Key=Value lines: Language; Sync.Brightness=True|False; one SyncPoint.Brightness=<monitor id>:<level>|… line per match point;
+                                        # Lock.<monitor id>=<Feature>,…; Overview=<Feature>,…; LightOff.<monitor id>=<level>; LightsShortcut=<Keys value, 0 = none>;
                                         # PeakNits.<monitor id>=<nits> for each peak the user entered.
                                         # Written when a setting or sync changes; unreadable lines (or points) are dropped, sync without points stays off
     └── crash.log                       # Written only after an unexpected error (time, version, Windows version, stack trace);
@@ -229,9 +237,9 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 .\build.ps1 -Test
 ```
 
-Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and rendering of the app window (display pages scrolled screen by screen, the Sync page, Settings), every test pattern, the tray panel and the tray menu in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
+Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and locks and light on/off (including sync skipping them and the shortcut toggling all), rendering of the app window (Overview, display pages scrolled screen by screen, locked sliders, the Sync page, Settings), every test pattern, the tray panel and the tray icon in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
 
-Not covered automatically: actual brightness/contrast writes to a monitor, clicking through the app window, the tray click and focus behaviour, Start when Windows starts, the live update request and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
+Not covered automatically: actual brightness/contrast writes to a monitor, clicking through the app window, the tray click and focus behaviour, the global lights shortcut, Start when Windows starts, the live update request and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
 
 ## Build
 

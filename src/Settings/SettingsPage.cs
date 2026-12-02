@@ -24,6 +24,7 @@ class SettingsPage : StackPanel
         isLoading = true;
         Controls.Add(TextLabels.Title(Loc.T("settings.title")));
         AddGeneralSection();
+        AddShortcutSection();
         AddAboutSection(checkForUpdates);
         isLoading = false;
     }
@@ -58,6 +59,33 @@ class SettingsPage : StackPanel
                 startupCard.ShowError(string.Format(Loc.T("settings.startupError"), error.Message));
             }
         };
+    }
+
+    void AddShortcutSection()
+    {
+        Controls.Add(TextLabels.Section(Loc.T("shortcut.title")));
+        var box = new ShortcutBox { Shortcut = working.LightsShortcut, AccessibleName = Loc.T("shortcut.lights") };
+        var resetButton = new ThemedButton { Text = Loc.T("shortcut.useDefault"), Margin = new Padding(DisplayScale.Scale(8), 0, 0, 0) };
+        resetButton.Size = resetButton.GetPreferredSize(Size.Empty);
+        resetButton.Enabled = working.LightsShortcut != AppSettings.DefaultLightsShortcut;
+        Action save = delegate
+        {
+            working.LightsShortcut = box.Shortcut;
+            resetButton.Enabled = box.Shortcut != AppSettings.DefaultLightsShortcut;
+            apply(working.Clone());
+        };
+        box.ShortcutChanged += delegate { save(); };
+        resetButton.Click += delegate
+        {
+            box.Shortcut = AppSettings.DefaultLightsShortcut;
+            save();
+        };
+
+        var editor = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        editor.Controls.Add(new InputFrame(box) { Width = DisplayScale.Scale(NarrowEditor), Margin = Padding.Empty });
+        editor.Controls.Add(resetButton);
+        editor.Size = editor.PreferredSize;
+        AddCard(Glyphs.Keyboard, "shortcut.lights", Loc.T("shortcut.lightsHint"), editor);
     }
 
     void AddAboutSection(Action checkForUpdates)

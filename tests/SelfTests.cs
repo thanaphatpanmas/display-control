@@ -138,16 +138,22 @@ static class SelfTests
 
         var profile = new SyncProfile();
         var monitors = SampleMonitors();
-        profile.AddPoint(MonitorFeature.Brightness, Point(20, 56));
-        Check(profile.TargetsFor(MonitorFeature.Brightness, "SAMPLE\\1", 30, monitors).Count == 0, "nothing follows while sync is off");
-        profile.SetEnabled(MonitorFeature.Brightness, true);
-        List<KeyValuePair<string, int>> targets = profile.TargetsFor(MonitorFeature.Brightness, "SAMPLE\\1", 30, monitors);
+        profile.AddPoint(Point(20, 56));
+        Check(profile.TargetsFor("SAMPLE\\1", 30, monitors).Count == 0, "nothing follows while sync is off");
+        profile.IsEnabled = true;
+        List<KeyValuePair<string, int>> targets = profile.TargetsFor("SAMPLE\\1", 30, monitors);
         Check(targets.Count == 1 && targets[0].Key == "SAMPLE\\2" && targets[0].Value == 66, "the matched monitor follows; the source and uncontrollable monitors don't");
-        Check(profile.TargetsFor(MonitorFeature.Contrast, "SAMPLE\\1", 30, monitors).Count == 0, "brightness and contrast sync are separate");
         SyncProfile copy = profile.Clone();
-        profile.RemovePoint(MonitorFeature.Brightness, 0);
-        Check(!profile.IsEnabled(MonitorFeature.Brightness), "removing the last point switches sync off");
-        Check(copy.IsActive(MonitorFeature.Brightness) && copy.GetPoints(MonitorFeature.Brightness).Count == 1, "Clone is independent");
+        profile.RemovePoint(0);
+        Check(!profile.IsEnabled, "removing the last point switches sync off");
+        Check(copy.IsActive && copy.Points.Count == 1, "Clone is independent");
+
+        var locks = new FeatureLocks();
+        locks.SetLocked("sample\\1", MonitorFeature.Brightness, true);
+        Check(locks.IsLocked("SAMPLE\\1", MonitorFeature.Brightness) && !locks.IsLocked("SAMPLE\\1", MonitorFeature.Contrast), "a lock is per monitor and setting (ids compare case-insensitively)");
+        FeatureLocks lockCopy = locks.Clone();
+        locks.SetLocked("SAMPLE\\1", MonitorFeature.Brightness, false);
+        Check(!locks.IsLocked("SAMPLE\\1", MonitorFeature.Brightness) && !locks.Entries.Any() && lockCopy.IsLocked("SAMPLE\\1", MonitorFeature.Brightness), "unlocking removes it; Clone is independent");
     }
 
     // A 256-byte EDID like an LG monitor's: base block with a name descriptor, then a CTA-861 block whose only data
@@ -223,29 +229,47 @@ static class SelfTests
             Check(SettingsStore.Load(path + ".missing").Language == AppSettings.CreateDefault().Language, "a missing file yields defaults");
 
             string realId = @"DISPLAY\GSM77F0\7&31CD2F54&0&UID520";
-            settings.Sync.AddPoint(MonitorFeature.Brightness, new Dictionary<string, int> { { realId, 56 }, { @"\\.\DISPLAY1#0", 20 } });
-            settings.Sync.AddPoint(MonitorFeature.Brightness, new Dictionary<string, int> { { realId, 100 }, { @"\\.\DISPLAY1#0", 100 } });
-            settings.Sync.SetEnabled(MonitorFeature.Brightness, true);
+            Check(SettingsStore.Load(path).OverviewFeatures.SetEquals(new[] { MonitorFeature.Brightness }) && SettingsStore.Load(path).LightsShortcut == AppSettings.DefaultLightsShortcut, "the Overview shows brightness and the lights shortcut is set by default");
+
+            settings.Sync.AddPoint(new Dictionary<string, int> { { realId, 56 }, { @"\\.\DISPLAY1#0", 20 } });
+            settings.Sync.AddPoint(new Dictionary<string, int> { { realId, 100 }, { @"\\.\DISPLAY1#0", 100 } });
+            settings.Sync.IsEnabled = true;
             settings.Luminance.SetPeakOverride(realId, 350);
-            settings.Sync.AddPoint(MonitorFeature.BlueGain, new Dictionary<string, int> { { realId, 43 }, { @"\\.\DISPLAY1#0", 50 } });
-            settings.Sync.SetEnabled(MonitorFeature.BlueGain, true);
+            settings.Locks.SetLocked(realId, MonitorFeature.Brightness, true);
+            settings.Locks.SetLocked(realId, MonitorFeature.BlueGain, true);
+            settings.OverviewFeatures = new HashSet<MonitorFeature> { MonitorFeature.Contrast, MonitorFeature.RedGain };
+            settings.LightsOff[realId] = 42;
+            settings.LightsShortcut = Keys.Control | Keys.Shift | Keys.F9;
             SettingsStore.Save(settings, path);
             AppSettings loaded = SettingsStore.Load(path);
             Check(loaded.Luminance.GetPeakOverride(realId) == 350, "round-trips a peak brightness entered for a monitor");
-            Check(loaded.Sync.IsActive(MonitorFeature.BlueGain) && loaded.Sync.GetPoints(MonitorFeature.BlueGain)[0][realId] == 43 && !loaded.Sync.IsEnabled(MonitorFeature.RedGain), "round-trips colour sync per channel");
-            Check(loaded.Sync.IsActive(MonitorFeature.Brightness) && !loaded.Sync.IsEnabled(MonitorFeature.Contrast), "round-trips which features are synced");
-            Check(loaded.Sync.GetPoints(MonitorFeature.Brightness).Count == 2 && loaded.Sync.GetPoints(MonitorFeature.Brightness)[0][realId] == 56 && loaded.Sync.GetPoints(MonitorFeature.Brightness)[0][@"\\.\DISPLAY1#0"] == 20, "round-trips match points with real monitor ids");
+            Check(loaded.Sync.IsActive, "round-trips whether sync is on");
+            Check(loaded.Sync.Points.Count == 2 && loaded.Sync.Points[0][realId] == 56 && loaded.Sync.Points[0][@"\\.\DISPLAY1#0"] == 20, "round-trips match points with real monitor ids");
+            Check(loaded.Locks.IsLocked(realId, MonitorFeature.Brightness) && loaded.Locks.IsLocked(realId, MonitorFeature.BlueGain) && !loaded.Locks.IsLocked(realId, MonitorFeature.Contrast), "round-trips locks per monitor and setting");
+            Check(loaded.OverviewFeatures.SetEquals(new[] { MonitorFeature.Contrast, MonitorFeature.RedGain }), "round-trips what the Overview shows");
+            Check(loaded.LightsOff[realId] == 42 && loaded.LightsShortcut == (Keys.Control | Keys.Shift | Keys.F9), "round-trips the brightness to restore and the lights shortcut");
 
-            File.WriteAllLines(path, new[] { "PeakNits.X=abc", "PeakNits.Y=-5", "PeakNits.=300", "Sync.Brightness=True", "SyncPoint.Brightness=A:1", "SyncPoint.Brightness=A:1|B:x", "SyncPoint.Contrast=A:-3|B:4", "SyncPoint.Gamma=A:1|B:2" });
+            File.WriteAllLines(path, new[] { "PeakNits.X=abc", "PeakNits.Y=-5", "PeakNits.=300", "Sync.Brightness=True", "SyncPoint.Brightness=A:1", "SyncPoint.Brightness=A:1|B:x", "SyncPoint.Contrast=A:-3|B:4",
+                "Lock.A=Gamma,7", "Lock.=Brightness", "Overview=,Gamma", "LightOff.A=-1", "LightsShortcut=65" });
             AppSettings broken = SettingsStore.Load(path);
-            Check(broken.Sync.GetPoints(MonitorFeature.Brightness).Count == 0 && broken.Sync.GetPoints(MonitorFeature.Contrast).Count == 0, "drops points with one monitor, bad or negative levels, or an unknown feature");
-            Check(!broken.Sync.IsEnabled(MonitorFeature.Brightness), "sync stays off when none of its points could be read");
+            Check(broken.Sync.Points.Count == 0, "drops points with one monitor or bad or negative levels");
+            Check(!broken.Sync.IsEnabled, "sync stays off when none of its points could be read");
             Check(!broken.Luminance.PeakOverrides.Any(), "ignores peak values that are not positive numbers or have no monitor");
+            Check(!broken.Locks.Entries.Any() && broken.OverviewFeatures.SetEquals(new[] { MonitorFeature.Brightness }), "ignores unknown features in locks and the Overview, which never ends up empty");
+            Check(broken.LightsOff.Count == 0 && broken.LightsShortcut == AppSettings.DefaultLightsShortcut, "ignores a negative level to restore and a shortcut without Ctrl or Alt");
+
+            File.WriteAllLines(path, new[] { "Sync.Contrast=True", "SyncPoint.Contrast=A:3|B:4", "SyncPoint.RedGain=A:3|B:4", "SyncPoint.Brightness=A:5|B:6", "LightsShortcut=0" });
+            AppSettings older = SettingsStore.Load(path);
+            Check(older.Sync.Points.Count == 1 && older.Sync.Points[0]["A"] == 5 && !older.Sync.IsEnabled, "contrast and colour sync from older versions are dropped; brightness points are kept");
+            Check(older.LightsShortcut == Keys.None, "the shortcut can be turned off");
 
             AppSettings copy = settings.Clone();
             copy.Language = "en";
-            copy.Sync.SetEnabled(MonitorFeature.Brightness, false);
-            Check(settings.Language == "th" && settings.Sync.IsEnabled(MonitorFeature.Brightness), "Clone is independent, including sync");
+            copy.Sync.IsEnabled = false;
+            copy.Locks.SetLocked(realId, MonitorFeature.Brightness, false);
+            copy.OverviewFeatures.Clear();
+            copy.LightsOff.Clear();
+            Check(settings.Language == "th" && settings.Sync.IsEnabled && settings.Locks.IsLocked(realId, MonitorFeature.Brightness) && settings.OverviewFeatures.Count == 2 && settings.LightsOff.Count == 1, "Clone is independent, including sync, locks, the Overview and lights");
             Check(StartupRegistration.CommandLine.EndsWith(" " + AppInfo.BackgroundArgument), "the Run value starts the app in the background");
         }
         finally
@@ -271,7 +295,8 @@ static class SelfTests
             usedKeys.Add("pattern.help." + testPattern);
         }
         // Keys chosen with ?: are not found by the pattern above.
-        foreach (string key in new[] { "control.decrease", "control.increase", "monitors.none", "monitors.loading", "crash.fatal", "crash.recovered", "common.on", "common.off" })
+        foreach (string key in new[] { "control.decrease", "control.increase", "monitors.none", "monitors.loading", "crash.fatal", "crash.recovered", "common.on", "common.off",
+            "lock.lockOne", "lock.unlockOne", "monitor.unsupported", "overview.nothingToShow" })
             usedKeys.Add(key);
 
         var known = new HashSet<string>(Loc.Keys);
@@ -343,9 +368,9 @@ static class SelfTests
         {
             SetMonitors(service, SampleMonitors());
             service.Sync = new SyncProfile();
-            service.Sync.AddPoint(MonitorFeature.Brightness, Point(0, 20));
-            service.Sync.AddPoint(MonitorFeature.Brightness, Point(100, 100));
-            service.Sync.SetEnabled(MonitorFeature.Brightness, true);
+            service.Sync.AddPoint(Point(0, 20));
+            service.Sync.AddPoint(Point(100, 100));
+            service.Sync.IsEnabled = true;
             var announced = new List<string>();
             service.ValueChanged += delegate(string id, MonitorFeature feature, int value) { announced.Add(id + "=" + value); };
 
@@ -364,24 +389,68 @@ static class SelfTests
             service.Set("SAMPLE\\2", MonitorFeature.Brightness, 61);
             Check(announced.SequenceEqual(new[] { "SAMPLE\\2=61", "SAMPLE\\1=51" }), "any monitor can lead");
             announced.Clear();
-            service.Sync.SetEnabled(MonitorFeature.Brightness, false);
-            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 70);
-            Check(announced.Count == 1, "turning sync off stops the others following");
-
-            // Colour channels sync on their own: red follows red, and blue stays where it is.
-            service.Sync.AddPoint(MonitorFeature.RedGain, Point(45, 50));
-            service.Sync.SetEnabled(MonitorFeature.RedGain, true);
             announced.Clear();
             service.Set("SAMPLE\\1", MonitorFeature.RedGain, 40);
-            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=40", "SAMPLE\\2=45" }) && service.Monitors[1].GetFeature(MonitorFeature.BlueGain).Current == 43, "red sync moves only the other monitor's red (offset 45↔50: 40 → 45)");
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=40" }), "only brightness syncs; colour moves one monitor");
+            announced.Clear();
+            service.Sync.IsEnabled = false;
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 70);
+            Check(announced.Count == 1, "turning sync off stops the others following");
 
             int notified = 0;
             service.SettingsChanged += delegate { notified++; };
             service.Sync = new SyncProfile();
-            Check(service.SaveMatchPoint(MonitorFeature.Brightness) == 1 && service.Sync.IsActive(MonitorFeature.Brightness) && notified == 1, "saving the first match point switches sync on and announces it");
-            Dictionary<string, int> saved = service.Sync.GetPoints(MonitorFeature.Brightness)[0];
-            Check(saved.Count == 2 && saved["SAMPLE\\1"] == 70 && saved["SAMPLE\\2"] == 61, "a match point holds every monitor that has the feature, at its current level");
-            Check(service.SaveMatchPoint(MonitorFeature.Contrast) == 0 && notified == 1, "contrast needs two monitors with contrast; nothing is saved");
+            Check(service.SaveMatchPoint() == 1 && service.Sync.IsActive && notified == 1, "saving the first match point switches sync on and announces it");
+            Dictionary<string, int> saved = service.Sync.Points[0];
+            Check(saved.Count == 2 && saved["SAMPLE\\1"] == 70 && saved["SAMPLE\\2"] == 61, "a match point holds every monitor with brightness control, at its current level");
+        }
+
+        using (var service = new MonitorService())
+        {
+            SetMonitors(service, SampleMonitors());
+            service.Sync = new SyncProfile();
+            service.Sync.AddPoint(Point(0, 20));
+            service.Sync.AddPoint(Point(100, 100));
+            service.Sync.IsEnabled = true;
+            service.Locks = new FeatureLocks();
+            service.LightsOff = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var announced = new List<string>();
+            service.ValueChanged += delegate(string id, MonitorFeature feature, int value) { announced.Add(id + "=" + value); };
+
+            service.Locks.SetLocked("SAMPLE\\2", MonitorFeature.Brightness, true);
+            service.Set("SAMPLE\\2", MonitorFeature.Brightness, 80);
+            Check(announced.Count == 0 && service.Monitors[1].Brightness.Current == 60, "a locked setting can't be changed");
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 40);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\1=40" }), "a locked monitor doesn't follow sync");
+            announced.Clear();
+            service.Set("SAMPLE\\2", MonitorFeature.BlueGain, 44);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\2=44" }), "other settings of a locked monitor still change");
+
+            // Light: off remembers the level and goes to 0, on puts it back, also for a locked brightness.
+            announced.Clear();
+            service.SetLight("SAMPLE\\2", false);
+            Check(!service.IsLightOn("SAMPLE\\2") && service.Monitors[1].Brightness.Current == 0 && service.LightsOff["SAMPLE\\2"] == 60, "switching a light off sets brightness to 0 and remembers 60, even while locked");
+            service.SetLight("SAMPLE\\2", true);
+            Check(service.IsLightOn("SAMPLE\\2") && service.Monitors[1].Brightness.Current == 60 && announced.SequenceEqual(new[] { "SAMPLE\\2=0", "SAMPLE\\2=60" }), "switching it back on restores 60");
+            service.Locks.SetLocked("SAMPLE\\2", MonitorFeature.Brightness, false);
+
+            announced.Clear();
+            service.SetLight("SAMPLE\\2", false);
+            service.Set("SAMPLE\\1", MonitorFeature.Brightness, 50);
+            Check(announced.SequenceEqual(new[] { "SAMPLE\\2=0", "SAMPLE\\1=50" }), "sync doesn't turn a light back on");
+            service.Sync.IsEnabled = false;
+            service.Set("SAMPLE\\2", MonitorFeature.Brightness, 30);
+            Check(service.IsLightOn("SAMPLE\\2") && !service.LightsOff.ContainsKey("SAMPLE\\2"), "raising the brightness by hand switches the light on and forgets the old level");
+
+            service.ToggleAllLights();
+            Check(!service.IsLightOn("SAMPLE\\1") && !service.IsLightOn("SAMPLE\\2") && service.Monitors[0].Brightness.Current == 0, "the shortcut switches every light off");
+            service.ToggleAllLights();
+            Check(service.IsLightOn("SAMPLE\\1") && service.Monitors[0].Brightness.Current == 50 && service.Monitors[1].Brightness.Current == 30, "pressed again, every light comes back at its own level");
+            service.SetLight("SAMPLE\\1", false);
+            service.ToggleAllLights();
+            Check(!service.IsLightOn("SAMPLE\\1") && !service.IsLightOn("SAMPLE\\2"), "with any light on, the shortcut switches them all off");
+            service.ToggleAllLights();
+            Check(service.LightsOff.Count == 0 && service.Monitors[0].Brightness.Current == 50, "a light that was already off comes back at the level it had");
         }
     }
 
@@ -425,6 +494,9 @@ static class SelfTests
             sample[1].Edid = EdidInfo.Parse(SampleEdid(0, 0)); // reports no luminance
             service.Luminance = new Luminance();
             service.Luminance.SetPeakOverride("SAMPLE\\2", 300);
+            service.Locks = host.Settings.Locks;
+            service.OverviewFeatures = host.Settings.OverviewFeatures;
+            service.LightsOff = host.Settings.LightsOff;
             SetMonitors(service, sample);
             foreach (bool isDark in new[] { false, true })
             {
@@ -435,6 +507,10 @@ static class SelfTests
                     Loc.Language = language;
                     using (var mainForm = new MainForm(service, host))
                     {
+                        RenderForm(mainForm, "overview-" + language + "-" + theme);
+                        Check(mainForm.CurrentPage == MainPage.Overview && FindAll<FeatureControl>(mainForm).Count == 2 && FindAll<LightSwitch>(mainForm).Count == 2,
+                            "the window opens on the Overview: brightness and a light switch for each controllable display");
+                        mainForm.ShowMonitor("SAMPLE\\1");
                         RenderForm(mainForm, "main-" + language + "-" + theme);
                         RenderScrolled(mainForm, "main-" + language + "-" + theme);
                         mainForm.ShowSettingsPage();
@@ -442,8 +518,6 @@ static class SelfTests
                     }
                     using (var popup = new TrayPopupForm(service))
                         RenderForm(popup, "tray-panel-" + language + "-" + theme);
-                    using (ContextMenuStrip menu = BuildTrayLikeMenu())
-                        RenderMenu(menu, "tray-menu-" + language + "-" + theme);
                 }
             }
             Theme.Override(false);
@@ -460,10 +534,10 @@ static class SelfTests
                 }
             }
             Loc.Language = "en";
-            service.Sync.AddPoint(MonitorFeature.Brightness, Point(5, 30));
-            service.Sync.AddPoint(MonitorFeature.Brightness, Point(20, 56));
-            service.Sync.AddPoint(MonitorFeature.Brightness, Point(80, 100));
-            service.Sync.SetEnabled(MonitorFeature.Brightness, true);
+            service.Sync.AddPoint(Point(5, 30));
+            service.Sync.AddPoint(Point(20, 56));
+            service.Sync.AddPoint(Point(80, 100));
+            service.Sync.IsEnabled = true;
             foreach (bool isDark in new[] { false, true })
             {
                 Theme.Override(isDark);
@@ -472,19 +546,44 @@ static class SelfTests
                     mainForm.ShowSyncPage();
                     RenderForm(mainForm, "sync-points-" + (isDark ? "dark" : "light"));
                     RenderScrolled(mainForm, "sync-points-" + (isDark ? "dark" : "light"));
-                    Check(FindAll<FeatureControl>(mainForm).Count == 8, "the sync page has a slider per monitor for brightness and each colour (contrast needs two monitors)");
+                    Check(FindAll<FeatureControl>(mainForm).Count == 2 && FindAll<FeatureControl>(mainForm).All(c => c.Slider.AccessibleName.StartsWith(Loc.T("feature.Brightness"))), "the sync page has one brightness slider per monitor and nothing else");
                     Check(FindAll<ListBox>(mainForm).Single(l => l.Enabled).Items.Count == 3, "the sync page lists the saved brightness points");
                     mainForm.ShowMonitor("SAMPLE\\1");
                     RenderForm(mainForm, "main-synced-" + (isDark ? "dark" : "light"));
                 }
             }
             Theme.Override(false);
+            service.Sync = new SyncProfile();
+
+            // Everything on the Overview, one brightness locked and one light off.
+            service.OverviewFeatures.UnionWith(MonitorInfo.AllFeatures);
+            service.Locks.SetLocked("SAMPLE\\1", MonitorFeature.Brightness, true);
+            service.SetLight("SAMPLE\\2", false);
+            using (var mainForm = new MainForm(service, host))
+            {
+                RenderForm(mainForm, "overview-everything");
+                RenderScrolled(mainForm, "overview-everything");
+                Check(FindAll<FeatureControl>(mainForm).Count == 9, "the Overview shows every chosen slider the displays have (5 + 4)");
+                Check(FindAll<LightSwitch>(mainForm).Count(s => !s.Checked) == 1, "a light that is off shows as off");
+                mainForm.ShowMonitor("SAMPLE\\1");
+                RenderForm(mainForm, "main-locked");
+                List<FeatureControl> controls = FindAll<FeatureControl>(mainForm);
+                Check(controls.Count(c => !c.Slider.Enabled) == 1 && controls.Single(c => !c.Slider.Enabled).IsLocked, "a locked slider is disabled; the others are not");
+                Check(FindAll<ToggleSwitch>(mainForm).Count(t => !(t is LightSwitch)) == 2, "the Picture and Color sections each have a lock-all switch");
+                ToggleSwitch lockColor = FindAll<ToggleSwitch>(mainForm).Where(t => !(t is LightSwitch)).Last();
+                lockColor.Checked = true;
+                Check(MonitorInfo.ColorFeatures.All(f => service.IsLocked("SAMPLE\\1", f)) && !service.IsLocked("SAMPLE\\1", MonitorFeature.Contrast), "the section switch locks every colour slider and nothing else");
+                Check(FindAll<FeatureControl>(mainForm).Count(c => !c.Slider.Enabled) == 4, "the colour sliders turn disabled at once");
+                lockColor.Checked = false;
+            }
             using (var popup = new TrayPopupForm(service))
             {
-                RenderForm(popup, "tray-panel-synced");
-                Check(FindAll<CheckBox>(popup).Count(box => box.Checked) == 1, "the tray panel offers the sync switch once points exist");
+                RenderForm(popup, "tray-panel-everything");
+                Check(FindAll<FeatureControl>(popup).Count == 9 && FindAll<LightSwitch>(popup).Count == 2, "the tray panel shows the Overview's sliders and a light switch per display");
             }
-            service.Sync = new SyncProfile();
+            service.SetLight("SAMPLE\\2", true);
+            service.Locks.SetLocked("SAMPLE\\1", MonitorFeature.Brightness, false);
+            service.OverviewFeatures.ExceptWith(MonitorInfo.AllFeatures.Skip(1));
 
             // Rendered off-screen like the other forms; the sample monitor is 1920 × 1080.
             foreach (string language in new[] { "en", "th" })
@@ -533,40 +632,11 @@ static class SelfTests
 
         using (Icon trayIcon = TrayIcons.CreateAppIcon())
             SaveEnlarged(trayIcon.ToBitmap(), "tray-icon");
+        using (Icon trayIcon = TrayIcons.CreateAppIcon(true))
+            SaveEnlarged(trayIcon.ToBitmap(), "tray-icon-lights-off");
         using (var icon = new Icon(Path.Combine("assets", "DisplayControl.ico"), 256, 256))
             icon.ToBitmap().Save(Path.Combine(OutputFolder, "app-icon.png"));
         Check(true, "forms rendered to " + OutputFolder);
-    }
-
-    // The same items as the real tray menu, without a running app behind them.
-    static ContextMenuStrip BuildTrayLikeMenu()
-    {
-        ContextMenuStrip menu = ThemedMenu.Create();
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.open"), Glyphs.Monitor, null).Font = Theme.BodyStrong;
-        menu.Items.Add(new ToolStripSeparator());
-        ToolStripMenuItem synced = ThemedMenu.AddItem(menu.Items, string.Format(Loc.T("menu.syncFeature"), Loc.T("feature.Brightness")), null, null);
-        synced.Checked = true;
-        ThemedMenu.AddItem(menu.Items, string.Format(Loc.T("menu.syncFeature"), Loc.T("feature.Contrast")), null, null).Enabled = false;
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.sync"), Glyphs.Sync, null);
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.patterns"), Glyphs.Picture, null);
-        menu.Items.Add(new ToolStripSeparator());
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.settings"), Glyphs.Settings, null);
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.checkUpdates"), Glyphs.Refresh, null);
-        menu.Items.Add(new ToolStripSeparator());
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.exit"), Glyphs.Close, null);
-        return menu;
-    }
-
-    static void RenderMenu(ContextMenuStrip menu, string name)
-    {
-        menu.Show(new System.Drawing.Point(OffScreenCoordinate, OffScreenCoordinate));
-        Application.DoEvents();
-        using (var bitmap = new Bitmap(menu.Width, menu.Height))
-        {
-            menu.DrawToBitmap(bitmap, new Rectangle(0, 0, menu.Width, menu.Height));
-            bitmap.Save(Path.Combine(OutputFolder, name + ".png"));
-        }
-        menu.Close();
     }
 
     // Saves the rest of a long page, one screen at a time.

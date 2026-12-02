@@ -2,6 +2,16 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [Unreleased]
+
+- **Overview** page, where the window now opens: every display with the sliders you choose to show (brightness by default; contrast and colour can be added). The tray panel shows the same sliders
+- **Light on/off** for each display on the Overview, its own page and the tray panel: off sets brightness to 0, on brings back the brightness it had (remembered across restarts)
+- **Keyboard shortcut** that switches every display's light off, or back on if any is off, from anywhere: `Ctrl + Alt + L` by default, changeable under Settings → Keyboard shortcut
+- The tray icon's screen goes dark while a display's light is off, and its tooltip names those displays
+- **Locks**: a lock button on every slider and a "Lock all" switch on the Picture and Color sections of a display's page. A locked setting can't be changed by accident and doesn't follow sync; the light switch still works and brings back the locked level
+- Sync is now brightness only, and the Sync page explains how it works and walks through it in three steps. Contrast and colour sync are gone (saved contrast/colour match points are dropped); the test patterns still help match them by eye
+- Right-clicking the tray icon opens the same slider panel as a left click, instead of a menu; Sync and Test Patterns moved out of it, Check for Updates stays
+
 ## [1.1.0] - 2026-12-02
 
 - Windows 11 look throughout, following the Windows light/dark mode and accent colour: app window, tray panel, tray menu and the test-pattern controls

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 // One test-pattern window per controllable monitor, all showing the same pattern. Any of them can switch the pattern,
-// hide the controls, save a match point or close the whole session.
+// hide the controls, save a brightness match point or close the whole session.
 class MatchSession
 {
     static MatchSession current;
@@ -47,11 +47,10 @@ class MatchSession
         forms[0].Activate();
     }
 
-    void Save(MonitorFeature feature)
+    void Save()
     {
-        int count = service.SaveMatchPoint(feature);
-        string featureName = Loc.T("feature." + feature);
-        string status = count > 0 ? string.Format(Loc.T("pattern.saved"), featureName, count) : string.Format(Loc.T("sync.needsTwo"), featureName);
+        int count = service.SaveMatchPoint();
+        string status = count > 0 ? string.Format(Loc.T("pattern.saved"), count) : Loc.T("sync.needsTwo");
         foreach (MatchPatternForm form in forms) form.ShowStatus(status);
     }
 

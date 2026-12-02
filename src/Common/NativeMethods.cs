@@ -109,6 +109,18 @@ static class NativeMethods
     public static extern bool DestroyIcon(IntPtr iconHandle);
 
     [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr windowHandle);
+
+    [DllImport("user32.dll")]
+    public static extern int GetWindowThreadProcessId(IntPtr windowHandle, out int processId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool RegisterHotKey(IntPtr windowHandle, int id, uint modifiers, uint virtualKey);
+
+    [DllImport("user32.dll")]
+    public static extern bool UnregisterHotKey(IntPtr windowHandle, int id);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(NativePoint point);
 
     [DllImport("user32.dll")]

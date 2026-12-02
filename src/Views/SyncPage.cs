@@ -4,16 +4,16 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
-// The "Sync displays" page of the app window. For each feature: the on/off switch, sliders that move one monitor at a time,
-// a button that saves the current levels as a match point, and the saved points.
+// The "Sync brightness" page of the app window, in the order it is used: how it works, then 1. make the displays look
+// the same (sliders that move one display at a time), 2. save that as a match point, 3. switch sync on.
 class SyncPage : StackPanel
 {
     const int EditorWidth = 380;
     const int PointListHeight = 96;
 
     readonly MonitorService service;
-    readonly Dictionary<MonitorFeature, ToggleSwitch> switches = new Dictionary<MonitorFeature, ToggleSwitch>();
-    readonly Dictionary<MonitorFeature, ListBox> pointLists = new Dictionary<MonitorFeature, ListBox>();
+    ToggleSwitch toggle;
+    ListBox pointList;
 
     public SyncPage(MonitorService service)
     {
@@ -22,55 +22,36 @@ class SyncPage : StackPanel
         MaxContentWidth = 900;
 
         Controls.Add(TextLabels.Title(Loc.T("sync.title")));
-        Controls.Add(TextLabels.Note(Loc.T("sync.intro")));
-        if (service.Monitors.Count(m => m.Backend != MonitorBackend.None) >= 2)
-        {
-            var patternsButton = new ThemedButton { Text = Loc.T("pattern.open"), Glyph = Glyphs.Picture, Look = ButtonLook.Accent };
-            patternsButton.Size = patternsButton.GetPreferredSize(Size.Empty);
-            patternsButton.Click += delegate { MatchSession.Start(service); };
-            Controls.Add(new SettingCard(Glyphs.Picture, Loc.T("sync.patternsTitle"), Loc.T("sync.patternsHint"), patternsButton));
-        }
-        foreach (MonitorFeature feature in MonitorInfo.AllFeatures)
-            AddFeatureSection(feature);
+        Controls.Add(TextLabels.Section(Loc.T("sync.howTitle")));
+        Controls.Add(TextLabels.Note(Loc.T("sync.how")));
 
-        ShowSyncState();
-        service.SettingsChanged += ShowSyncState;
-    }
-
-    void AddFeatureSection(MonitorFeature feature)
-    {
-        string featureName = Loc.T("feature." + feature);
-        Controls.Add(TextLabels.Section(featureName));
-        List<MonitorInfo> monitors = service.Monitors.Where(m => m.GetFeature(feature) != null).ToList();
+        List<MonitorInfo> monitors = service.Monitors.Where(m => m.Brightness != null).ToList();
         if (monitors.Count < 2)
         {
-            Controls.Add(TextLabels.Note(string.Format(Loc.T("sync.needsTwo"), featureName)));
+            Controls.Add(TextLabels.Note(Loc.T("sync.needsTwo")));
             return;
         }
 
-        var toggle = new ToggleSwitch();
-        toggle.CheckedChanged += delegate
-        {
-            if (toggle.Checked == service.Sync.IsEnabled(feature)) return;
-            service.Sync.SetEnabled(feature, toggle.Checked);
-            service.NotifySettingsChanged();
-        };
-        switches[feature] = toggle;
-        Controls.Add(new SettingCard(Glyphs.Sync, Loc.T("sync.keepMatched"), null, toggle));
-
+        Controls.Add(TextLabels.Section(Loc.T("sync.matchStep")));
+        Controls.Add(TextLabels.Note(Loc.T("sync.matchHint")));
+        var patternsButton = new ThemedButton { Text = Loc.T("pattern.open"), Glyph = Glyphs.Picture };
+        patternsButton.Size = patternsButton.GetPreferredSize(Size.Empty);
+        patternsButton.Click += delegate { MatchSession.Start(service); };
+        Controls.Add(new SettingCard(Glyphs.Picture, Loc.T("sync.patternsTitle"), Loc.T("sync.patternsHint"), patternsButton));
         foreach (MonitorInfo monitor in monitors)
         {
-            var control = new FeatureControl(service, monitor, feature, false, false) { Width = DisplayScale.Scale(EditorWidth) };
+            var control = new FeatureControl(service, monitor, MonitorFeature.Brightness, false, false) { Width = DisplayScale.Scale(EditorWidth) };
             Controls.Add(new SettingCard(Glyphs.Monitor, monitor.Name, null, control));
         }
 
+        Controls.Add(TextLabels.Section(Loc.T("sync.saveStep")));
+        Controls.Add(TextLabels.Note(Loc.T("sync.saveHint")));
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         var saveButton = new ThemedButton { Text = Loc.T("sync.savePoint"), Glyph = Glyphs.Save, Look = ButtonLook.Accent, Margin = Padding.Empty };
         saveButton.Size = saveButton.GetPreferredSize(Size.Empty);
-        saveButton.Click += delegate { service.SaveMatchPoint(feature); };
+        saveButton.Click += delegate { service.SaveMatchPoint(); };
         buttons.Controls.Add(saveButton);
-        // Light can only be estimated for brightness; contrast has no physical scale to compare.
-        if (feature == MonitorFeature.Brightness && service.Luminance != null)
+        if (service.Luminance != null)
         {
             var estimateButton = new ThemedButton { Text = Loc.T("sync.fromEstimates"), Margin = new Padding(DisplayScale.Scale(8), 0, 0, 0) };
             estimateButton.Size = estimateButton.GetPreferredSize(Size.Empty);
@@ -79,14 +60,27 @@ class SyncPage : StackPanel
         }
         buttons.Size = buttons.PreferredSize;
         Controls.Add(new SettingCard(Glyphs.List, Loc.T("sync.points"), null, buttons));
-        Controls.Add(CreatePointList(feature));
+        Controls.Add(CreatePointList());
+
+        Controls.Add(TextLabels.Section(Loc.T("sync.turnOnStep")));
+        toggle = new ToggleSwitch();
+        toggle.CheckedChanged += delegate
+        {
+            if (toggle.Checked == service.Sync.IsEnabled) return;
+            service.Sync.IsEnabled = toggle.Checked;
+            service.NotifySettingsChanged();
+        };
+        Controls.Add(new SettingCard(Glyphs.Sync, Loc.T("sync.brightnessSwitch"), Loc.T("sync.switchHint"), toggle));
+
+        ShowSyncState();
+        service.SettingsChanged += ShowSyncState;
     }
 
     // The saved points in a list (it scrolls, however many there are) with a remove button under it.
-    Control CreatePointList(MonitorFeature feature)
+    Control CreatePointList()
     {
         var card = new CardPanel();
-        var points = new ListBox
+        pointList = new ListBox
         {
             Dock = DockStyle.Fill,
             DrawMode = DrawMode.OwnerDrawFixed,
@@ -98,17 +92,17 @@ class SyncPage : StackPanel
             ForeColor = Theme.Text,
             Font = Theme.Body
         };
+        ListBox points = pointList;
         points.HandleCreated += delegate { if (Theme.IsDark) NativeMethods.SetWindowTheme(points.Handle, "DarkMode_Explorer", null); };
         points.DrawItem += DrawPoint;
-        pointLists[feature] = points;
 
         var removeButton = new ThemedButton { Text = Loc.T("sync.removePoint"), Glyph = Glyphs.Delete, Enabled = false, Dock = DockStyle.Right };
         removeButton.Width = removeButton.GetPreferredSize(Size.Empty).Width;
-        points.SelectedIndexChanged += delegate { removeButton.Enabled = points.SelectedIndex >= 0 && service.Sync.GetPoints(feature).Count > 0; };
+        points.SelectedIndexChanged += delegate { removeButton.Enabled = points.SelectedIndex >= 0 && service.Sync.Points.Count > 0; };
         removeButton.Click += delegate
         {
             if (points.SelectedIndex < 0) return;
-            service.Sync.RemovePoint(feature, points.SelectedIndex);
+            service.Sync.RemovePoint(points.SelectedIndex);
             service.NotifySettingsChanged();
         };
         var bar = new Panel { Dock = DockStyle.Bottom, Height = DisplayScale.Scale(40), Padding = new Padding(0, DisplayScale.Scale(8), 0, 0) };
@@ -133,7 +127,7 @@ class SyncPage : StackPanel
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 
-    // Replaces the brightness points with the two that make sync follow the "≈ nits" estimates; the user then refines by eye.
+    // Replaces the points with the two that make sync follow the "≈ nits" estimates; the user then refines by eye.
     void UseEstimatedPoints(List<MonitorInfo> monitors)
     {
         List<Dictionary<string, int>> estimated = service.Luminance.EstimatedMatchPoints(monitors);
@@ -142,33 +136,28 @@ class SyncPage : StackPanel
             MessageBox.Show(FindForm(), Loc.T("sync.fromEstimatesNeedsPeak"), AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (service.Sync.GetPoints(MonitorFeature.Brightness).Count > 0 &&
+        if (service.Sync.Points.Count > 0 &&
             MessageBox.Show(FindForm(), Loc.T("sync.replacePoints"), AppInfo.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
-        service.Sync.ClearPoints(MonitorFeature.Brightness);
-        foreach (Dictionary<string, int> point in estimated) service.Sync.AddPoint(MonitorFeature.Brightness, point);
-        service.Sync.SetEnabled(MonitorFeature.Brightness, true);
+        service.Sync.ClearPoints();
+        foreach (Dictionary<string, int> point in estimated) service.Sync.AddPoint(point);
+        service.Sync.IsEnabled = true;
         service.NotifySettingsChanged();
     }
 
     void ShowSyncState()
     {
-        foreach (KeyValuePair<MonitorFeature, ToggleSwitch> entry in switches)
-        {
-            MonitorFeature feature = entry.Key;
-            IList<Dictionary<string, int>> saved = service.Sync.GetPoints(feature);
-            entry.Value.Enabled = saved.Count > 0;
-            entry.Value.Checked = service.Sync.IsEnabled(feature);
+        IList<Dictionary<string, int>> saved = service.Sync.Points;
+        toggle.Enabled = saved.Count > 0;
+        toggle.Checked = service.Sync.IsEnabled;
 
-            ListBox list = pointLists[feature];
-            list.BeginUpdate();
-            list.Items.Clear();
-            foreach (Dictionary<string, int> point in saved)
-                list.Items.Add(DescribePoint(point));
-            if (list.Items.Count == 0) list.Items.Add(Loc.T("sync.noPoints"));
-            list.Enabled = saved.Count > 0;
-            list.EndUpdate();
-        }
+        pointList.BeginUpdate();
+        pointList.Items.Clear();
+        foreach (Dictionary<string, int> point in saved)
+            pointList.Items.Add(DescribePoint(point));
+        if (pointList.Items.Count == 0) pointList.Items.Add(Loc.T("sync.noPoints"));
+        pointList.Enabled = saved.Count > 0;
+        pointList.EndUpdate();
     }
 
     // "ARZOPA-315 20  =  LG ULTRAFINE 56"; a monitor that is not connected now is shown by its id.

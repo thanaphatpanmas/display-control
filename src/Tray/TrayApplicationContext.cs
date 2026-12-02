@@ -1,11 +1,13 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// Owns everything that lives in the notification area: icon, the brightness panel, the menu and the app window.
+// Owns everything that lives in the notification area: icon, the slider panel (left or right click), the app window
+// and the lights shortcut. The icon's screen goes dark while a display's light is off.
 class TrayApplicationContext : ApplicationContext, IMainWindowHost
 {
     const int NotificationMilliseconds = 5000;
@@ -15,6 +17,8 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     readonly MonitorService service = new MonitorService();
     readonly NotifyIcon trayIcon = new NotifyIcon();
     readonly System.Drawing.Icon appIcon = TrayIcons.CreateAppIcon();
+    readonly System.Drawing.Icon lightsOffIcon = TrayIcons.CreateAppIcon(true);
+    readonly GlobalHotkey lightsHotkey = new GlobalHotkey();
     AppSettings settings;
     TrayPopupForm popup;
     MainForm mainForm;
@@ -24,20 +28,21 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     {
         settings = SettingsStore.Load();
         Loc.Language = settings.Language;
-        service.Sync = settings.Sync;
-        service.Luminance = settings.Luminance;
+        UseLiveSettings();
         service.SettingsChanged += delegate
         {
             SaveSettings();
-            RebuildMenuLater();
+            ShowLightState();
         };
+        service.MonitorsChanged += ShowLightState;
 
         trayIcon.Icon = appIcon;
         trayIcon.Text = TrayTitle;
-        trayIcon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) TogglePopup(); };
-        RebuildMenu();
+        trayIcon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) TogglePopup(); };
         CreatePopup();
         trayIcon.Visible = true;
+        lightsHotkey.Pressed += service.ToggleAllLights;
+        RegisterLightsShortcut();
 
         service.Refresh();
         if (showWindow) ShowMainWindow();
@@ -47,10 +52,12 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     {
         trayIcon.Visible = false;
         trayIcon.Dispose();
+        lightsHotkey.Dispose();
         if (mainForm != null) mainForm.Dispose();
         popup.Dispose();
         service.Dispose();
         appIcon.Dispose();
+        lightsOffIcon.Dispose();
         base.ExitThreadCore();
     }
 
@@ -75,18 +82,12 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         mainForm.Activate();
     }
 
-    void ShowSyncPage()
-    {
-        ShowMainWindow();
-        mainForm.ShowSyncPage();
-    }
-
     void CreatePopup()
     {
         popup = new TrayPopupForm(service);
         popup.OpenRequested += ShowMainWindow;
-        popup.SyncRequested += ShowSyncPage;
         popup.SettingsRequested += OpenSettings;
+        popup.CheckUpdatesRequested += CheckForUpdates;
         popup.ExitRequested += ExitThread;
         popup.VisibleChanged += delegate { if (!popup.Visible) popupHiddenAt = DateTime.UtcNow; };
     }
@@ -97,48 +98,30 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         popup.ShowNear(Cursor.Position);
     }
 
-    void RebuildMenu()
+    // The panel, the pages and the service share these objects, so a change made anywhere is the one that is saved.
+    void UseLiveSettings()
     {
-        ContextMenuStrip menu = ThemedMenu.Create();
-        ToolStripMenuItem openItem = ThemedMenu.AddItem(menu.Items, Loc.T("menu.open"), Glyphs.Monitor, delegate { ShowMainWindow(); });
-        openItem.Font = Theme.BodyStrong;
-        menu.Items.Add(new ToolStripSeparator());
-        // Brightness and contrast are always listed; colour channels once they have match points, to keep the menu short.
-        foreach (MonitorFeature feature in MonitorInfo.AllFeatures)
-        {
-            bool listed = feature == MonitorFeature.Brightness || feature == MonitorFeature.Contrast || settings.Sync.GetPoints(feature).Count > 0;
-            if (listed) menu.Items.Add(CreateSyncItem(feature));
-        }
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.sync"), Glyphs.Sync, delegate { ShowSyncPage(); });
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.patterns"), Glyphs.Picture, delegate { MatchSession.Start(service); });
-        menu.Items.Add(new ToolStripSeparator());
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.settings"), Glyphs.Settings, delegate { OpenSettings(); });
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.checkUpdates"), Glyphs.Refresh, delegate { CheckForUpdates(); });
-        menu.Items.Add(new ToolStripSeparator());
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.exit"), Glyphs.Close, delegate { ExitThread(); });
-
-        ContextMenuStrip previous = trayIcon.ContextMenuStrip;
-        trayIcon.ContextMenuStrip = menu;
-        if (previous != null) previous.Dispose();
+        service.Sync = settings.Sync;
+        service.Luminance = settings.Luminance;
+        service.Locks = settings.Locks;
+        service.OverviewFeatures = settings.OverviewFeatures;
+        service.LightsOff = settings.LightsOff;
     }
 
-    // A menu must not be disposed from inside its own click handler, so rebuilds triggered by a click wait a moment.
-    void RebuildMenuLater()
+    void RegisterLightsShortcut()
     {
-        SynchronizationContext.Current.Post(delegate { RebuildMenu(); }, null);
+        if (!lightsHotkey.Register(settings.LightsShortcut))
+            ShowNotification(Loc.T("notify.error"), string.Format(Loc.T("shortcut.taken"), ShortcutBox.Describe(settings.LightsShortcut)));
     }
 
-    // Disabled until a match point exists for the feature (sync is set up on the app window's Sync page).
-    ToolStripMenuItem CreateSyncItem(MonitorFeature feature)
+    // Dark screen in the icon, and the tooltip names the displays, while any connected display's light is off.
+    void ShowLightState()
     {
-        ToolStripMenuItem item = ThemedMenu.CreateItem(string.Format(Loc.T("menu.syncFeature"), Loc.T("feature." + feature)), null, delegate
-        {
-            settings.Sync.SetEnabled(feature, !settings.Sync.IsEnabled(feature));
-            service.NotifySettingsChanged();
-        });
-        item.Checked = settings.Sync.IsEnabled(feature);
-        item.Enabled = settings.Sync.GetPoints(feature).Count > 0;
-        return item;
+        string[] off = service.Monitors.Where(m => !service.IsLightOn(m.Id)).Select(m => m.Name).ToArray();
+        trayIcon.Icon = off.Length > 0 ? lightsOffIcon : appIcon;
+        string text = off.Length > 0 ? TrayTitle + "\n" + string.Format(Loc.T("light.offTooltip"), string.Join(", ", off)) : TrayTitle;
+        // NotifyIcon.Text is limited to 63 characters.
+        trayIcon.Text = text.Length > 63 ? text.Substring(0, 62) + "…" : text;
     }
 
     void OpenSettings()
@@ -152,21 +135,27 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         get { return settings; }
     }
 
-    // Called by the Settings page on every change, which edits only the language; sync and peak brightness stay the live ones.
+    // Called by the Settings page on every change, which edits only the language and the shortcut; everything edited
+    // elsewhere (sync, peak brightness, locks, overview, lights) stays the live one.
     public void ApplySettings(AppSettings changed)
     {
         bool languageChanged = changed.Language != settings.Language;
+        bool shortcutChanged = changed.LightsShortcut != settings.LightsShortcut;
         changed.Sync = settings.Sync;
         changed.Luminance = settings.Luminance;
+        changed.Locks = settings.Locks;
+        changed.OverviewFeatures = settings.OverviewFeatures;
+        changed.LightsOff = settings.LightsOff;
         settings = changed;
         Loc.Language = settings.Language;
         SaveSettings();
+        if (shortcutChanged) RegisterLightsShortcut();
         if (!languageChanged) return;
 
         // Menus and windows are built with the language they started with; rebuild them once the current event has finished.
         SynchronizationContext.Current.Post(delegate
         {
-            RebuildMenu();
+            ShowLightState();
             popup.Dispose();
             CreatePopup();
             if (mainForm != null) mainForm.RebuildForLanguage();

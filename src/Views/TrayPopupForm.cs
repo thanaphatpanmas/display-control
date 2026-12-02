@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
-// The panel that opens from a left click on the tray icon: one brightness slider per monitor, then app commands.
-// It hides as soon as it loses focus, like a menu.
+// The panel that opens from a click on the tray icon: per monitor its light switch and the sliders chosen on the
+// Overview page (brightness by default), then app commands. It hides as soon as it loses focus, like a menu.
 class TrayPopupForm : Form
 {
     const int CS_DROPSHADOW = 0x20000;
@@ -16,11 +17,11 @@ class TrayPopupForm : Form
     readonly int contentWidth = DisplayScale.Scale(380);
     readonly int padding = DisplayScale.Scale(12);
 
-    ToggleSwitch syncSwitch;
+    string shownFeatures;
 
     public event Action OpenRequested;
-    public event Action SyncRequested;
     public event Action SettingsRequested;
+    public event Action CheckUpdatesRequested;
     public event Action ExitRequested;
 
     public TrayPopupForm(MonitorService service)
@@ -89,16 +90,16 @@ class TrayPopupForm : Form
 
         if (service.Monitors.Count == 0)
             AddRow(CreateNote(Loc.T(service.HasLoaded ? "monitors.none" : "monitors.loading")));
+        shownFeatures = ShownFeatures();
         foreach (MonitorInfo monitor in service.Monitors)
             AddMonitor(monitor);
-        AddSyncSwitch();
 
         errorLabel.MaximumSize = new Size(contentWidth - 2 * padding, 0);
         AddRow(errorLabel);
         AddSeparator();
         AddCommand(Glyphs.Monitor, "menu.open", delegate { Raise(OpenRequested); });
-        AddCommand(Glyphs.Sync, "menu.sync", delegate { Raise(SyncRequested); });
         AddCommand(Glyphs.Settings, "menu.settings", delegate { Raise(SettingsRequested); });
+        AddCommand(Glyphs.Refresh, "menu.checkUpdates", delegate { Raise(CheckUpdatesRequested); });
         AddSeparator();
         AddCommand(Glyphs.Close, "menu.exit", delegate { Raise(ExitRequested); });
 
@@ -107,48 +108,51 @@ class TrayPopupForm : Form
         ResumeLayout(true);
     }
 
+    // The name with the light switch beside it, then one slider per chosen feature, each named when there are several.
     void AddMonitor(MonitorInfo monitor)
     {
-        var name = new Label
+        var header = new Panel { Height = DisplayScale.Scale(32), BackColor = Theme.Background };
+        header.Controls.Add(new Label
         {
             Text = monitor.IsPrimary ? monitor.Name + "  ·  " + Loc.T("monitor.main") : monitor.Name,
-            AutoSize = true,
+            Dock = DockStyle.Fill,
             Font = Theme.BodyStrong,
             ForeColor = Theme.Text,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
             UseMnemonic = false
-        };
-        AddRow(name).Margin = new Padding(padding, padding / 2, padding, 0);
-
-        if (monitor.Brightness == null)
+        });
+        if (monitor.Brightness != null && service.LightsOff != null)
         {
-            AddRow(CreateNote(Loc.T("monitor.unsupported")));
+            // Docking runs from the last-added control, so the switch is added last to sit at the right edge.
+            header.Controls.Add(new Label { Text = Loc.T("light.title"), AutoSize = false, Dock = DockStyle.Right, Width = TextRenderer.MeasureText(Loc.T("light.title"), Theme.Caption).Width + DisplayScale.Scale(8), Font = Theme.Caption, ForeColor = Theme.SecondaryText, TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false });
+            header.Controls.Add(new LightSwitch(service, monitor) { Dock = DockStyle.Right });
+        }
+        AddRow(header).Margin = new Padding(padding, padding / 2, padding, 0);
+
+        MonitorFeature[] features = MonitorInfo.AllFeatures.Where(f => service.IsShownInOverview(f) && monitor.GetFeature(f) != null).ToArray();
+        if (monitor.Backend == MonitorBackend.None || features.Length == 0)
+        {
+            AddRow(CreateNote(Loc.T(monitor.Backend == MonitorBackend.None ? "monitor.unsupported" : "overview.nothingToShow")));
             return;
         }
-        AddRow(new FeatureControl(service, monitor, MonitorFeature.Brightness, true));
-    }
-
-    // Only offered once a match point exists; setting sync up happens in the app window. No icon, so the label fits.
-    void AddSyncSwitch()
-    {
-        syncSwitch = null;
-        if (service.Sync == null || service.Sync.GetPoints(MonitorFeature.Brightness).Count == 0) return;
-        syncSwitch = new ToggleSwitch { Checked = service.Sync.IsEnabled(MonitorFeature.Brightness) };
-        syncSwitch.CheckedChanged += delegate
+        bool named = features.Length > 1;
+        foreach (MonitorFeature feature in features)
         {
-            if (syncSwitch.Checked == service.Sync.IsEnabled(MonitorFeature.Brightness)) return;
-            service.Sync.SetEnabled(MonitorFeature.Brightness, syncSwitch.Checked);
-            service.NotifySettingsChanged();
-        };
-        var card = new SettingCard(null, Loc.T("sync.brightnessSwitch"), null, syncSwitch) { Height = DisplayScale.Scale(52) };
-        AddRow(card).Margin = new Padding(padding, padding / 2, padding, 0);
+            if (named) AddRow(CreateNote(Loc.T("feature." + feature))).Margin = new Padding(padding, DisplayScale.Scale(4), padding, 0);
+            AddRow(new FeatureControl(service, monitor, feature, true));
+        }
     }
 
-    // A point saved or removed changes whether the switch exists, so rebuild; otherwise just reflect the state.
+    string ShownFeatures()
+    {
+        return string.Join(",", MonitorInfo.AllFeatures.Where(service.IsShownInOverview).Select(f => f.ToString()).ToArray());
+    }
+
+    // A different choice on the Overview page changes the rows; locks and lights update their own controls.
     void OnSettingsChanged()
     {
-        bool hasPoints = service.Sync.GetPoints(MonitorFeature.Brightness).Count > 0;
-        if (hasPoints != (syncSwitch != null)) Rebuild();
-        else if (syncSwitch != null) syncSwitch.Checked = service.Sync.IsEnabled(MonitorFeature.Brightness);
+        if (ShownFeatures() != shownFeatures) Rebuild();
     }
 
     Control AddRow(Control control)
@@ -197,6 +201,27 @@ class TrayPopupForm : Form
         errorLabel.Text = string.Format(Loc.T("monitor.writeFailed"), Loc.T("feature." + feature), message);
         errorLabel.Visible = true;
         ClientSize = new Size(contentWidth, content.PreferredSize.Height);
+    }
+
+    // After a right click the shell activates the tray icon's own hidden window (for a context menu the app doesn't
+    // have); losing focus to an invisible window of this app keeps the panel open and takes the focus back.
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_ACTIVATE = 0x0006;
+        if (m.Msg == WM_ACTIVATE && ((int)m.WParam & 0xFFFF) == 0 && IsHiddenWindowOfThisApp(m.LParam))
+        {
+            BeginInvoke((Action)Activate);
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    static bool IsHiddenWindowOfThisApp(IntPtr windowHandle)
+    {
+        int processId;
+        if (windowHandle == IntPtr.Zero || NativeMethods.IsWindowVisible(windowHandle)) return false;
+        NativeMethods.GetWindowThreadProcessId(windowHandle, out processId);
+        return processId == System.Diagnostics.Process.GetCurrentProcess().Id;
     }
 
     protected override void OnDeactivate(EventArgs e)

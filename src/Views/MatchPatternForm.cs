@@ -16,7 +16,7 @@ enum TestPattern
 }
 
 // Fills one monitor with a test pattern so monitors can be compared side by side, with a control panel for that
-// monitor: brightness and contrast that move only this monitor, and buttons that save sync match points.
+// monitor: its settings, moving only this monitor, and a button that saves a brightness match point for sync.
 // MatchSession opens one per monitor and keeps them showing the same pattern.
 class MatchPatternForm : Form
 {
@@ -35,7 +35,7 @@ class MatchPatternForm : Form
     public event Action<TestPattern> PatternRequested;
     public event Action ToggleControlsRequested;
     public event Action CloseRequested;
-    public event Action<MonitorFeature> SaveRequested;
+    public event Action SaveRequested;
 
     public MatchPatternForm(MonitorService service, MonitorInfo monitor)
     {
@@ -107,21 +107,23 @@ class MatchPatternForm : Form
         helpLabel.MaximumSize = new Size(width - DisplayScale.Scale(150), 0);
         AddRow(table, string.Empty, helpLabel);
 
-        // One row per feature this monitor has: its slider, then a button that saves a match point for that feature.
+        // One row per feature this monitor has: its slider, and for brightness a button that saves a match point.
         foreach (MonitorFeature feature in MonitorInfo.AllFeatures)
         {
             if (monitor.GetFeature(feature) == null) continue;
-            MonitorFeature saved = feature;
             var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var control = new FeatureControl(service, monitor, feature, false, false) { Dock = DockStyle.Fill, Margin = new Padding(0, DisplayScale.Scale(2), 0, DisplayScale.Scale(2)) };
-            var save = new ThemedButton { Text = Loc.T("pattern.savePoint"), Glyph = Glyphs.Save, Anchor = AnchorStyles.Left, Margin = new Padding(DisplayScale.Scale(8), 0, 0, 0) };
-            save.Size = save.GetPreferredSize(Size.Empty);
-            save.AccessibleName = string.Format(Loc.T("pattern.save"), Loc.T("feature." + feature));
-            save.Click += delegate { if (SaveRequested != null) SaveRequested(saved); };
             row.Controls.Add(control, 0, 0);
-            row.Controls.Add(save, 1, 0);
+            if (feature == MonitorFeature.Brightness)
+            {
+                var save = new ThemedButton { Text = Loc.T("pattern.savePoint"), Glyph = Glyphs.Save, Anchor = AnchorStyles.Left, Margin = new Padding(DisplayScale.Scale(8), 0, 0, 0) };
+                save.Size = save.GetPreferredSize(Size.Empty);
+                save.AccessibleName = Loc.T("pattern.save");
+                save.Click += delegate { if (SaveRequested != null) SaveRequested(); };
+                row.Controls.Add(save, 1, 0);
+            }
             AddRow(table, Loc.T("feature." + feature), row);
         }
 

@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
-// [−] slider [+] [value] for one monitor feature. Every way of changing it moves one unit at a time or sets an exact
-// number, and it follows changes made in other windows through MonitorService.ValueChanged.
+// [−] slider [+] [value] for one monitor feature, optionally with a lock button. Every way of changing it moves one unit
+// at a time or sets an exact number, and it follows changes made in other windows through MonitorService.ValueChanged.
+// While the feature is locked everything but the lock button is disabled.
 class FeatureControl : TableLayoutPanel
 {
     readonly MonitorService service;
@@ -16,10 +17,13 @@ class FeatureControl : TableLayoutPanel
     readonly InputFrame valueFrame;
     // Brightness only: estimated light. Fixed width so the slider doesn't jump as the number changes.
     readonly Label nitsLabel = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Left, ForeColor = Theme.SecondaryText, Font = Theme.Caption, UseMnemonic = false };
+    readonly List<Control> valueControls = new List<Control>();
+    readonly string label;
+    ThemedButton lockButton;
     bool isShowingValue;
 
     // moveSyncedMonitors is false on the sync page, where each monitor is matched by hand.
-    public FeatureControl(MonitorService service, MonitorInfo monitor, MonitorFeature feature, bool compact, bool moveSyncedMonitors = true)
+    public FeatureControl(MonitorService service, MonitorInfo monitor, MonitorFeature feature, bool compact, bool moveSyncedMonitors = true, bool showsLockButton = false)
     {
         this.service = service;
         monitorId = monitor.Id;
@@ -35,7 +39,7 @@ class FeatureControl : TableLayoutPanel
         valueFrame = new InputFrame(valueBox) { Width = DisplayScale.Scale(58), Anchor = AnchorStyles.Left, Margin = new Padding(DisplayScale.Scale(6), 0, 0, 0) };
         slider.Margin = new Padding(DisplayScale.Scale(4), 0, DisplayScale.Scale(4), 0);
 
-        string label = Loc.T("feature." + feature) + " — " + monitor.Name;
+        label = Loc.T("feature." + feature) + " — " + monitor.Name;
         slider.AccessibleName = label;
         valueBox.AccessibleName = string.Format(Loc.T("control.exactValue"), label);
 
@@ -51,6 +55,8 @@ class FeatureControl : TableLayoutPanel
             nitsLabel.Margin = new Padding(DisplayScale.Scale(6), 0, 0, 0);
             columns.Add(nitsLabel);
         }
+        valueControls.AddRange(columns);
+        if (showsLockButton && range != null) columns.Add(CreateLockButton());
         ColumnCount = columns.Count;
         foreach (Control column in columns)
         {
@@ -70,10 +76,49 @@ class FeatureControl : TableLayoutPanel
         slider.ValueChangedByUser += delegate { Apply(slider.Value); };
         valueBox.ValueChanged += delegate { if (!isShowingValue) Apply(valueBox.Value); };
         service.ValueChanged += OnServiceValueChanged;
-        service.SettingsChanged += ShowEstimate; // a new peak value changes the estimate
+        service.SettingsChanged += OnSettingsChanged;
+        ShowLock();
     }
 
     public UnitSlider Slider { get { return slider; } }
+
+    public bool IsLocked { get { return service.IsLocked(monitorId, feature); } }
+
+    ThemedButton CreateLockButton()
+    {
+        lockButton = new ThemedButton
+        {
+            GlyphPointSize = 10f,
+            IsIconOnly = true,
+            Look = ButtonLook.Subtle,
+            Size = new Size(DisplayScale.Scale(32), DisplayScale.Scale(32)),
+            Margin = new Padding(DisplayScale.Scale(4), 0, 0, 0),
+            Anchor = AnchorStyles.None
+        };
+        lockButton.Click += delegate
+        {
+            service.Locks.SetLocked(monitorId, feature, !IsLocked);
+            service.NotifySettingsChanged();
+        };
+        return lockButton;
+    }
+
+    // A new peak value changes the estimate; a lock may have been switched here or elsewhere.
+    void OnSettingsChanged()
+    {
+        ShowEstimate();
+        ShowLock();
+    }
+
+    void ShowLock()
+    {
+        bool locked = IsLocked;
+        foreach (Control control in valueControls) control.Enabled = !locked;
+        if (lockButton == null) return;
+        lockButton.Glyph = locked ? Glyphs.Lock : Glyphs.Unlock;
+        lockButton.IsSelected = locked;
+        lockButton.AccessibleName = string.Format(Loc.T(locked ? "lock.unlockOne" : "lock.lockOne"), label);
+    }
 
     ThemedButton CreateStepButton(int units, string label)
     {
@@ -129,7 +174,7 @@ class FeatureControl : TableLayoutPanel
         if (disposing)
         {
             service.ValueChanged -= OnServiceValueChanged;
-            service.SettingsChanged -= ShowEstimate;
+            service.SettingsChanged -= OnSettingsChanged;
         }
         base.Dispose(disposing);
     }

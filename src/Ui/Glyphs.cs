@@ -23,4 +23,8 @@ static class Glyphs
     public const string ChevronDown = "\uE70D";
     public const string CheckMark = "\uE73E";
     public const string Close = "\uE711";
+    public const string Lock = "\uE72E";
+    public const string Unlock = "\uE785";
+    public const string Home = "\uE80F";
+    public const string Keyboard = "\uE765";
 }

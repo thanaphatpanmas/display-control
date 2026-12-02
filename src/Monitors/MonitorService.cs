@@ -63,29 +63,81 @@ class MonitorService : IDisposable
         }
     }
 
-    // Set by the owner from the saved settings; null means no sync / no luminance estimates.
+    // Set by the owner from the saved settings; null means no sync / no luminance estimates / nothing locked.
     public SyncProfile Sync { get; set; }
     public Luminance Luminance { get; set; }
+    public FeatureLocks Locks { get; set; }
+
+    // The sliders the Overview page and the tray panel show for each display; brightness when the owner sets none.
+    public HashSet<MonitorFeature> OverviewFeatures { get; set; }
+
+    public bool IsShownInOverview(MonitorFeature feature)
+    {
+        return OverviewFeatures == null ? feature == MonitorFeature.Brightness : OverviewFeatures.Contains(feature);
+    }
+
+    // Monitor id -> the brightness to go back to, for monitors whose light was switched off (brightness 0).
+    // Kept in the settings so the level survives a restart; null means the light switch is not offered.
+    public Dictionary<string, int> LightsOff { get; set; }
+
+    public bool IsLightOn(string id)
+    {
+        return LightsOff == null || !LightsOff.ContainsKey(id);
+    }
+
+    // Off: remembers the brightness and sets it to 0. On: puts the remembered brightness back. Only this monitor moves,
+    // even with sync on. A locked brightness can still be switched off: the lock keeps the level the light returns to.
+    public void SetLight(string id, bool on)
+    {
+        MonitorInfo monitor = Monitors.FirstOrDefault(m => m.Id == id);
+        if (LightsOff == null || monitor == null || monitor.Brightness == null || on == IsLightOn(id)) return;
+        if (on)
+        {
+            int level = LightsOff[id];
+            LightsOff.Remove(id);
+            // A light switched off while already at 0 has nothing to go back to; half brightness is visible but not glaring.
+            Write(id, MonitorFeature.Brightness, level > 0 ? Math.Min(level, monitor.Brightness.Maximum) : monitor.Brightness.Maximum / 2);
+        }
+        else
+        {
+            LightsOff[id] = monitor.Brightness.Current;
+            Write(id, MonitorFeature.Brightness, 0);
+        }
+        NotifySettingsChanged();
+    }
+
+    // The shortcut: if any light is on, all go off; otherwise all come back.
+    public void ToggleAllLights()
+    {
+        List<MonitorInfo> monitors = Monitors.Where(m => m.Brightness != null).ToList();
+        bool turnOn = monitors.All(m => !IsLightOn(m.Id));
+        foreach (MonitorInfo monitor in monitors) SetLight(monitor.Id, turnOn);
+    }
 
     public event Action SettingsChanged;
 
-    // Called after Sync or Luminance was edited, so menus and panels can update and the settings can be saved.
+    // Called after Sync, Luminance or Locks was edited, so menus and panels can update and the settings can be saved.
     public void NotifySettingsChanged()
     {
         if (SettingsChanged != null) SettingsChanged();
     }
 
-    // Saves every monitor's current level of the feature as one sync match point; the first point switches sync on.
-    // Returns how many points the feature now has, or 0 when fewer than two monitors support it.
-    public int SaveMatchPoint(MonitorFeature feature)
+    public bool IsLocked(string id, MonitorFeature feature)
     {
-        List<MonitorInfo> monitors = Monitors.Where(m => m.GetFeature(feature) != null).ToList();
+        return Locks != null && Locks.IsLocked(id, feature);
+    }
+
+    // Saves every monitor's current brightness as one sync match point; the first point switches sync on.
+    // Returns how many points there are now, or 0 when fewer than two monitors have brightness control.
+    public int SaveMatchPoint()
+    {
+        List<MonitorInfo> monitors = Monitors.Where(m => m.Brightness != null).ToList();
         if (Sync == null || monitors.Count < 2) return 0;
-        bool first = Sync.GetPoints(feature).Count == 0;
-        Sync.AddPoint(feature, monitors.ToDictionary(m => m.Id, m => m.GetFeature(feature).Current));
-        if (first) Sync.SetEnabled(feature, true);
+        bool first = Sync.Points.Count == 0;
+        Sync.AddPoint(monitors.ToDictionary(m => m.Id, m => m.Brightness.Current));
+        if (first) Sync.IsEnabled = true;
         NotifySettingsChanged();
-        return Sync.GetPoints(feature).Count;
+        return Sync.Points.Count;
     }
 
     public double? EstimateNits(string id, int level)
@@ -94,29 +146,40 @@ class MonitorService : IDisposable
         return monitor == null || Luminance == null ? null : Luminance.EstimateNits(monitor, level);
     }
 
-    // Sets one monitor and, when sync is on for the feature, moves the matched monitors with it.
+    // Sets one monitor and, for brightness with sync on, moves the matched monitors with it. Locked monitors and
+    // monitors whose light is off stay put.
     public void Set(string id, MonitorFeature feature, int value)
     {
         SetWithoutSync(id, feature, value);
-        if (Sync == null) return;
-        foreach (KeyValuePair<string, int> target in Sync.TargetsFor(feature, id, value, Monitors))
+        if (Sync == null || feature != MonitorFeature.Brightness || IsLocked(id, feature)) return;
+        foreach (KeyValuePair<string, int> target in Sync.TargetsFor(id, value, Monitors))
         {
             // Several source levels can map to the same target level; skip the needless DDC/CI write.
-            if (Monitors.First(m => m.Id == target.Key).GetFeature(feature).Current == target.Value) continue;
+            if (IsLocked(target.Key, feature) || !IsLightOn(target.Key) || Monitors.First(m => m.Id == target.Key).Brightness.Current == target.Value) continue;
             SetWithoutSync(target.Key, feature, target.Value);
         }
     }
 
     // Applies the value to the cached snapshot and tells every view at once; the hardware write follows on the worker.
-    // Used directly while calibrating sync, where each monitor must move on its own.
+    // Used directly while calibrating sync, where each monitor must move on its own. A locked setting is left as it is.
     public void SetWithoutSync(string id, MonitorFeature feature, int value)
     {
         MonitorInfo monitor = Monitors.FirstOrDefault(m => m.Id == id);
         FeatureRange range = monitor == null ? null : monitor.GetFeature(feature);
         if (range == null) throw new InvalidOperationException(id + " cannot change " + feature);
         if (value < 0 || value > range.Maximum) throw new ArgumentOutOfRangeException("value", value, "0 to " + range.Maximum);
+        if (IsLocked(id, feature)) return;
+        // Raising the brightness by hand switches the light back on; the remembered level is no longer wanted.
+        bool lightCameOn = feature == MonitorFeature.Brightness && value > 0 && !IsLightOn(id);
+        if (lightCameOn) LightsOff.Remove(id);
+        Write(id, feature, value);
+        if (lightCameOn) NotifySettingsChanged();
+    }
 
-        range.Current = value;
+    // The value must be valid for the monitor.
+    void Write(string id, MonitorFeature feature, int value)
+    {
+        Monitors.First(m => m.Id == id).GetFeature(feature).Current = value;
         lock (gate)
         {
             pendingWrites.Put(Tuple.Create(id, feature), value);

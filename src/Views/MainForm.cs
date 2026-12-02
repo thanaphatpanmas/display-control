@@ -6,20 +6,17 @@ using System.Windows.Forms;
 
 enum MainPage
 {
+    Overview,
     Monitor,
     Sync,
     Settings
 }
 
-// The app window: a navigation pane (one entry per display, Sync displays, Settings) and one page at a time on the right.
-// Closing it only closes the window; the app keeps running in the tray.
+// The app window: a navigation pane (Overview, one entry per display, Sync displays, Settings) and one page at a time on
+// the right; it opens on the Overview. Closing it only closes the window; the app keeps running in the tray.
 class MainForm : ThemedForm
 {
     const int PaneWidth = 248;
-    const int EditorWidth = 380;
-    static readonly Color RedGlyph = Color.FromArgb(232, 72, 85);
-    static readonly Color GreenGlyph = Color.FromArgb(76, 175, 80);
-    static readonly Color BlueGlyph = Color.FromArgb(0, 120, 212);
 
     readonly MonitorService service;
     readonly IMainWindowHost host;
@@ -28,6 +25,7 @@ class MainForm : ThemedForm
     readonly Panel content = new Panel { Dock = DockStyle.Fill };
     readonly Dictionary<string, ThemedButton> monitorButtons = new Dictionary<string, ThemedButton>();
     readonly Label errorLabel = TextLabels.Note(string.Empty);
+    ThemedButton overviewButton;
     ThemedButton syncButton;
     ThemedButton settingsButton;
     MainPage currentPage;
@@ -71,6 +69,11 @@ class MainForm : ThemedForm
         ShowPage(MainPage.Monitor);
     }
 
+    public void ShowOverviewPage()
+    {
+        ShowPage(MainPage.Overview);
+    }
+
     public void ShowSyncPage()
     {
         ShowPage(MainPage.Sync);
@@ -103,8 +106,7 @@ class MainForm : ThemedForm
 
     string SyncState()
     {
-        if (service.Sync == null) return string.Empty;
-        return string.Join("/", MonitorInfo.AllFeatures.Select(f => service.Sync.IsActive(f).ToString()).ToArray());
+        return service.Sync == null ? string.Empty : service.Sync.IsActive.ToString();
     }
 
     void BuildPane()
@@ -194,6 +196,8 @@ class MainForm : ThemedForm
         navList.SuspendLayout();
         foreach (Control old in navList.Controls.Cast<Control>().ToList()) old.Dispose();
         monitorButtons.Clear();
+        overviewButton = AddNavButton(navList.Controls, Glyphs.Home, Loc.T("overview.title"), DockStyle.None, delegate { ShowOverviewPage(); });
+        overviewButton.Margin = new Padding(0, 0, 0, DisplayScale.Scale(monitors.Count > 0 ? 12 : 0));
         foreach (MonitorInfo monitor in monitors)
         {
             string id = monitor.Id;
@@ -226,6 +230,7 @@ class MainForm : ThemedForm
     {
         foreach (KeyValuePair<string, ThemedButton> entry in monitorButtons)
             entry.Value.IsSelected = currentPage == MainPage.Monitor && entry.Key == selectedId;
+        if (overviewButton != null) overviewButton.IsSelected = currentPage == MainPage.Overview;
         if (syncButton != null) syncButton.IsSelected = currentPage == MainPage.Sync;
         settingsButton.IsSelected = currentPage == MainPage.Settings;
     }
@@ -234,6 +239,8 @@ class MainForm : ThemedForm
     {
         switch (page)
         {
+            case MainPage.Overview:
+                return new OverviewPage(service, ShowMonitor);
             case MainPage.Sync:
                 return new SyncPage(service);
             case MainPage.Settings:
@@ -259,27 +266,24 @@ class MainForm : ThemedForm
         tags.Add(BackendName(monitor.Backend));
         page.Controls.Add(TextLabels.Note(string.Join("  ·  ", tags.ToArray())));
 
-        page.Controls.Add(TextLabels.Section(Loc.T("main.picture")));
+        if (monitor.Brightness != null && service.LightsOff != null)
+            page.Controls.Add(new SettingCard(Glyphs.Power, Loc.T("light.title"), Loc.T("light.hint"), new LightSwitch(service, monitor)));
+
+        page.Controls.Add(FeatureCards.SectionHeader(service, monitor, Loc.T("main.picture"), MonitorInfo.PictureFeatures));
         if (monitor.Backend == MonitorBackend.None)
         {
             page.Controls.Add(TextLabels.Note(Loc.T("monitor.unsupportedLong")));
         }
         else
         {
-            string[] synced = MonitorInfo.AllFeatures
-                .Where(f => service.Sync != null && service.Sync.IsActive(f) && monitor.GetFeature(f) != null)
-                .Select(f => Loc.T("feature." + f)).ToArray();
-            if (synced.Length > 0) page.Controls.Add(TextLabels.Note(string.Format(Loc.T("sync.activeNote"), string.Join(", ", synced))));
-            AddFeatureCard(page, monitor, MonitorFeature.Brightness, Glyphs.Brightness, Color.Empty);
-            AddFeatureCard(page, monitor, MonitorFeature.Contrast, Glyphs.Contrast, Color.Empty);
+            if (monitor.Brightness != null && service.Sync != null && service.Sync.IsActive) page.Controls.Add(TextLabels.Note(Loc.T("sync.activeNote")));
+            foreach (MonitorFeature feature in MonitorInfo.PictureFeatures) page.Controls.Add(FeatureCards.Create(service, monitor, feature));
             page.Controls.Add(errorLabel);
             // Colour rows only for monitors that expose RGB gains (built-in panels don't).
             if (MonitorInfo.ColorFeatures.Any(f => monitor.GetFeature(f) != null))
             {
-                page.Controls.Add(TextLabels.Section(Loc.T("main.color")));
-                AddFeatureCard(page, monitor, MonitorFeature.RedGain, Glyphs.CircleFill, RedGlyph);
-                AddFeatureCard(page, monitor, MonitorFeature.GreenGain, Glyphs.CircleFill, GreenGlyph);
-                AddFeatureCard(page, monitor, MonitorFeature.BlueGain, Glyphs.CircleFill, BlueGlyph);
+                page.Controls.Add(FeatureCards.SectionHeader(service, monitor, Loc.T("main.color"), MonitorInfo.ColorFeatures));
+                foreach (MonitorFeature feature in MonitorInfo.ColorFeatures) page.Controls.Add(FeatureCards.Create(service, monitor, feature));
             }
         }
 
@@ -306,14 +310,6 @@ class MainForm : ThemedForm
             Padding = new Padding(DisplayScale.Scale(32), DisplayScale.Scale(24), DisplayScale.Scale(32), DisplayScale.Scale(32)),
             MaxContentWidth = 900
         };
-    }
-
-    void AddFeatureCard(StackPanel page, MonitorInfo monitor, MonitorFeature feature, string glyph, Color glyphColor)
-    {
-        FeatureRange range = monitor.GetFeature(feature);
-        var control = new FeatureControl(service, monitor, feature, false) { Width = DisplayScale.Scale(EditorWidth) };
-        string description = range == null ? Loc.T("monitor.notSupported") : "0 – " + range.Maximum;
-        page.Controls.Add(new SettingCard(glyph, Loc.T("feature." + feature), description, control) { GlyphColor = glyphColor });
     }
 
     static string DescribeModel(MonitorInfo monitor)
@@ -382,7 +378,7 @@ class MainForm : ThemedForm
 
     void ShowWriteError(string id, MonitorFeature feature, string message)
     {
-        if (currentPage != MainPage.Monitor || id != selectedId) return;
+        if (currentPage != MainPage.Monitor || id != selectedId || errorLabel.Parent == null) return;
         errorLabel.Text = string.Format(Loc.T("monitor.writeFailed"), Loc.T("feature." + feature), message);
         errorLabel.Visible = true;
     }
