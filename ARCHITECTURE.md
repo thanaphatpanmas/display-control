@@ -24,7 +24,7 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | Tray panel (right click) | `Views/TrayPopupForm` |
 | App window | `Views/MainForm` (navigation pane + pages) |
 | Language, App theme, Start when Windows starts, About | `Settings/SettingsPage` (a page of the app window, applied at once) |
-| Check for Updates | `Tray/UpdateChecker` |
+| Check for Updates and in-app install | `Tray/UpdateChecker` (newer release, its installer + SHA256SUMS) + `Tray/UpdateInstaller` (download, SHA-256 check, run the installer in update mode) |
 
 ## Notification area
 
@@ -144,7 +144,8 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   └── Tray/                           # The always-running shell of the app
 │       ├── TrayApplicationContext.cs   # Routes tray clicks to the app window or panel, owns and saves the settings
 │       ├── TrayIcons.cs                # App icon (monitor with a half-lit screen) drawn at runtime at the exact tray size
-│       └── UpdateChecker.cs            # "Check for Updates": asks the GitHub releases API on click only, compares with AppInfo.Version
+│       ├── UpdateChecker.cs            # "Check for Updates": asks the GitHub releases API on click only, compares with AppInfo.Version, finds the installer + SHA256SUMS
+│       └── UpdateInstaller.cs          # In-app update: download, SHA-256 check, start the installer in update mode, quit once it is running
 │
 ├── tests/
 │   └── SelfTests.cs                    # Console harness: asserts logic, reads (never writes) real monitors, renders forms to tests/out/*.png; run with `build.ps1 -Test`
@@ -210,6 +211,8 @@ Windows session/
 ├── Notification-area icon              # NotifyIcon with the menu
 ├── Named mutex "Display Control.SingleInstance"   # A second launch exits…
 ├── Named event "Display Control.ShowWindow"       # …after signalling the running copy to show its window (not when started with --background)
+├── Named mutex "Display Control.Updating"         # Created by the installer in update mode once it runs (past UAC); the app quits when it appears,
+│                                       # the installer waits up to 30 s for "Display Control.SingleInstance" to go, installs, and restarts the app as the user
 ├── Physical-monitor handles (dxva2)    # Re-created on every refresh, destroyed on refresh and exit
 └── Memory only                         # One MonitorInfo snapshot per monitor
 ```
@@ -219,9 +222,9 @@ Windows session/
 | Monitors | Reads brightness/contrast on every refresh (app start, opening the tray panel, Refresh/F5). Writes only when the user moves a control, and only the value chosen. Values live in the monitor and stay after the app exits |
 | Windows services | WMI `root\WMI` (monitor names; built-in panel brightness) |
 | Registry (read only) | `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\…\Device Parameters\EDID` on every refresh |
-| Network | Only when the user clicks **Check for Updates**: one HTTPS GET to `api.github.com/repos/thanaphatpanmas/display-control/releases/latest`; "Yes" opens the release page in the browser |
+| Network | Only when the user clicks **Check for Updates**: one HTTPS GET to `api.github.com/repos/thanaphatpanmas/display-control/releases/latest`. If an installed copy accepts the update, it downloads `SHA256SUMS.txt` and the installer from this repository's release (redirected to GitHub's download host over HTTPS) and runs it with `/UPDATE=1`; a portable copy opens the release page instead |
 
-**Not used:** background network access, temp files, telemetry, gamma ramps or overlays.
+**Not used:** background network access, telemetry, gamma ramps. The only overlay is the black cover over a display whose light is off. The only temp file is the downloaded installer in `%TEMP%\Display Control-Update\` (deleted if its checksum doesn't match).
 
 ## Uninstall
 
@@ -254,7 +257,7 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 
 Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and locks and light on/off (including sync skipping them and the shortcut toggling all), rendering of the app window (Overview, display pages scrolled screen by screen, locked sliders, the Sync page, Settings), every test pattern, the tray panel and the tray icon in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
 
-Not covered automatically: actual brightness/contrast writes to a monitor, clicking through the app window, the tray click and focus behaviour, the global lights shortcut, Start when Windows starts, the live update request and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
+Not covered automatically: actual brightness/contrast writes to a monitor, clicking through the app window, the tray click and focus behaviour, the global lights shortcut, Start when Windows starts, the live update request (exercised by hand against a real release: download + checksum, and the installer's update mode with UAC) and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
 
 ## Build
 

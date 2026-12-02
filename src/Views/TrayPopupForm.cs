@@ -20,6 +20,7 @@ class TrayPopupForm : Form
 
     readonly Timer dismissInactivePopup = new Timer { Interval = 25 };
     string shownFeatures;
+    string shownLayout;
 
     public event Action OpenRequested;
     public event Action SettingsRequested;
@@ -43,7 +44,7 @@ class TrayPopupForm : Form
         Controls.Add(content);
         dismissInactivePopup.Tick += DismissInactivePopup;
 
-        service.MonitorsChanged += Rebuild;
+        service.MonitorsChanged += OnMonitorsChanged;
         service.WriteFailed += ShowWriteError;
         service.SettingsChanged += OnSettingsChanged;
         Rebuild();
@@ -88,8 +89,31 @@ class TrayPopupForm : Form
         service.Refresh(); // values may have changed with the monitor's own buttons
     }
 
+    // Opening the panel refreshes the monitors; rebuilding every row while it is on screen made it flicker, so the rows
+    // stay and only their values change unless the displays or their controls did.
+    void OnMonitorsChanged()
+    {
+        if (LayoutKey() != shownLayout)
+        {
+            Rebuild();
+            return;
+        }
+        foreach (FeatureControl control in content.Controls.OfType<FeatureControl>())
+        {
+            MonitorInfo monitor = service.Monitors.FirstOrDefault(m => m.Id == control.MonitorId);
+            if (monitor != null) control.ShowValueOf(monitor);
+        }
+    }
+
+    string LayoutKey()
+    {
+        return service.HasLoaded + ";" + string.Join(";", service.Monitors.Select(m => m.Id + "|" + m.Name + "|" + m.IsPrimary + "|" + m.Backend + "|"
+            + string.Join(",", MonitorInfo.AllFeatures.Select(f => m.GetFeature(f) == null ? "-" : m.GetFeature(f).Maximum.ToString()).ToArray())).ToArray());
+    }
+
     void Rebuild()
     {
+        shownLayout = LayoutKey();
         SuspendLayout();
         content.SuspendLayout();
         var old = new List<Control>();
@@ -282,7 +306,7 @@ class TrayPopupForm : Form
         if (disposing)
         {
             dismissInactivePopup.Dispose();
-            service.MonitorsChanged -= Rebuild;
+            service.MonitorsChanged -= OnMonitorsChanged;
             service.WriteFailed -= ShowWriteError;
             service.SettingsChanged -= OnSettingsChanged;
             errorLabel.Dispose();

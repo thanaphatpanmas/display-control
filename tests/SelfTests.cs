@@ -334,6 +334,26 @@ static class SelfTests
         UpdateChecker.Release same = UpdateChecker.ParseRelease("{\"tag_name\":\"v" + AppInfo.Version + "\",\"html_url\":\"" + page + "\"}");
         Check(!UpdateChecker.IsNewerThanCurrent(same) && !UpdateChecker.IsNewerThanCurrent(null), "the same version or no release is not offered");
         Check(UpdateChecker.ParseRelease("{\"tag_name\":\"v99.0.0\",\"html_url\":\"https://example.com/x\"}") == null, "ignores a page outside this repository");
+
+        string download = UpdateChecker.DownloadUrlPrefix + "v99.0.0/";
+        string assets = "[{\"name\":\"DisplayControl-Setup-99.0.0.exe\",\"browser_download_url\":\"" + download + "DisplayControl-Setup-99.0.0.exe\"},"
+            + "{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"" + download + "SHA256SUMS.txt\"}]";
+        UpdateChecker.Release installable = UpdateChecker.ParseRelease("{\"tag_name\":\"v99.0.0\",\"html_url\":\"" + page + "\",\"assets\":" + assets + "}");
+        Check(installable.InstallerName == "DisplayControl-Setup-99.0.0.exe" && installable.InstallerUrl == download + "DisplayControl-Setup-99.0.0.exe" && installable.ChecksumsUrl == download + "SHA256SUMS.txt", "finds the installer and checksums of the release");
+        string foreignAssets = assets.Replace(UpdateChecker.DownloadUrlPrefix, "https://example.com/");
+        Check(UpdateChecker.ParseRelease("{\"tag_name\":\"v99.0.0\",\"html_url\":\"" + page + "\",\"assets\":" + foreignAssets + "}").InstallerUrl == null, "ignores downloads hosted elsewhere");
+        string noSums = "[{\"name\":\"DisplayControl-Setup-99.0.0.exe\",\"browser_download_url\":\"" + download + "DisplayControl-Setup-99.0.0.exe\"}]";
+        Check(UpdateChecker.ParseRelease("{\"tag_name\":\"v99.0.0\",\"html_url\":\"" + page + "\",\"assets\":" + noSums + "}").InstallerUrl == null, "no checksum file means no in-app install");
+
+        string hash = new string('a', 64);
+        string sums = hash + "  DisplayControl-1.0.0-portable.zip\n" + hash.Replace('a', 'B') + "  DisplayControl-Setup-99.0.0.exe\r\n";
+        Check(UpdateInstaller.ExpectedHash(sums, "DisplayControl-Setup-99.0.0.exe") == hash.Replace('a', 'b'), "reads the installer's line from SHA256SUMS.txt");
+        Check(UpdateInstaller.ExpectedHash(sums, "missing.exe") == null && UpdateInstaller.ExpectedHash("xyz  DisplayControl-Setup-99.0.0.exe", "DisplayControl-Setup-99.0.0.exe") == null, "rejects missing or malformed hashes");
+
+        string file = Path.Combine(Path.GetTempPath(), "display-control-hash-test.txt");
+        File.WriteAllText(file, "abc");
+        Check(UpdateInstaller.Sha256Of(file) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 matches the known value for \"abc\"");
+        File.Delete(file);
     }
 
     static void TestUnitSlider()
@@ -633,6 +653,19 @@ static class SelfTests
                 RenderForm(popup, "tray-panel-everything");
                 Check(FindAll<FeatureControl>(popup).Count == 9 && FindAll<LightSwitch>(popup).Count == 2, "the tray panel shows the Overview's sliders and a light switch per display");
             }
+            using (var popup = new TrayPopupForm(service))
+            {
+                FeatureControl first = FindAll<FeatureControl>(popup).First();
+                IList<MonitorInfo> refreshed = SampleMonitors();
+                refreshed.First(m => m.Id == first.MonitorId).Brightness.Current = 33;
+                SetMonitors(service, refreshed);
+                RaiseMonitorsChanged(service);
+                Check(FindAll<FeatureControl>(popup).First() == first && first.Slider.Value == 33, "a refresh with the same displays keeps the panel's rows (no flicker) and shows the new values");
+                refreshed.First(m => m.Id == first.MonitorId).Name = "Renamed";
+                RaiseMonitorsChanged(service);
+                Check(FindAll<FeatureControl>(popup).First() != first, "a refresh that changes the displays rebuilds the panel");
+                SetMonitors(service, sample);
+            }
             service.SetLight("SAMPLE\\2", true);
             service.Locks.SetLocked("SAMPLE\\1", MonitorFeature.Brightness, false);
             service.OverviewFeatures.ExceptWith(MonitorInfo.AllFeatures.Skip(1));
@@ -720,6 +753,12 @@ static class SelfTests
             for (int channel = 0; channel < 3; channel++)
                 monitors[monitor].SetFeature(MonitorInfo.ColorFeatures[channel], new FeatureRange(gains[monitor][channel], 100));
         return monitors;
+    }
+
+    static void RaiseMonitorsChanged(MonitorService service)
+    {
+        var handler = (Action)typeof(MonitorService).GetField("MonitorsChanged", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(service);
+        if (handler != null) handler();
     }
 
     static void SetMonitors(MonitorService service, IList<MonitorInfo> monitors)

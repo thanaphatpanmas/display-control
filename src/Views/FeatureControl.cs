@@ -145,6 +145,15 @@ class FeatureControl : TableLayoutPanel
         else service.SetWithoutSync(monitorId, feature, value);
     }
 
+    public string MonitorId { get { return monitorId; } }
+
+    // A refresh reads new values without raising ValueChanged; the panel passes them on instead of rebuilding.
+    public void ShowValueOf(MonitorInfo monitor)
+    {
+        FeatureRange range = monitor.GetFeature(feature);
+        if (range != null) ShowValue(range.Current);
+    }
+
     void OnServiceValueChanged(string id, MonitorFeature changedFeature, int value)
     {
         if (id == monitorId && changedFeature == feature) ShowValue(value);

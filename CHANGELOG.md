@@ -2,6 +2,10 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.4.0] - 2026-12-03
+
+- **Updates install from inside the app**, like Snapshot: Check for Updates downloads the new installer, verifies its SHA-256 against the release's SHA256SUMS.txt, installs over the current version and restarts Display Control. Settings are kept. Portable copies still open the download page
+
 ## [1.3.0] - 2026-12-03
 
 - **Light off turns the display black**: a black cover goes over the display on top of brightness 0, so it shows nothing, like a switched-off screen. Clicks pass through it; switch the light back on from the tray panel, the app window or the shortcut

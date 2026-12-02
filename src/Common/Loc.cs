@@ -145,9 +145,14 @@ static class Loc
         new[] { "settings.startupError", "Couldn't change it: {0}", "เปลี่ยนไม่สำเร็จ: {0}" },
 
         new[] { "notify.error", "Something went wrong", "เกิดข้อผิดพลาด" },
-        new[] { "update.failed", "Couldn't check for updates", "ตรวจหาเวอร์ชันใหม่ไม่สำเร็จ" },
+        new[] { "update.failed", "Update failed", "อัปเดตไม่สำเร็จ" },
         new[] { "update.upToDate", "You have the latest version ({0}).", "คุณใช้เวอร์ชันล่าสุดอยู่แล้ว ({0})" },
         new[] { "update.available", "Version {0} is available (you have {1}).\n\nOpen the download page?", "มีเวอร์ชัน {0} แล้ว (เครื่องนี้ใช้ {1})\n\nเปิดหน้าดาวน์โหลดหรือไม่?" },
+        new[] { "update.availableInstall", "Version {0} is available (you have {1}).\n\nInstall it now? Display Control will close, update and start again.", "มีเวอร์ชัน {0} แล้ว (เครื่องนี้ใช้ {1})\n\nติดตั้งเลยไหม? Display Control จะปิด อัปเดต แล้วเปิดขึ้นมาใหม่" },
+        new[] { "update.downloading", "Downloading version {0}…", "กำลังดาวน์โหลดเวอร์ชัน {0}…" },
+        new[] { "update.cancelled", "The update was cancelled. Display Control is still running.", "ยกเลิกการอัปเดตแล้ว Display Control ยังทำงานอยู่" },
+        new[] { "update.noChecksum", "The release has no checksum for its installer, so it wasn't installed.", "ไฟล์ release ไม่มีค่า checksum ของตัวติดตั้ง จึงไม่ได้ติดตั้ง" },
+        new[] { "update.badChecksum", "The download didn't match its checksum, so it wasn't installed.", "ไฟล์ที่ดาวน์โหลดไม่ตรงกับค่า checksum จึงไม่ได้ติดตั้ง" },
         new[] { "crash.recovered", "Something unexpected went wrong: {0}\n\nDisplay Control will keep running. Details were saved to:\n{1}\n\nPlease report it at {2}", "เกิดข้อผิดพลาดที่ไม่คาดคิด: {0}\n\nDisplay Control ยังทำงานต่อได้ รายละเอียดถูกบันทึกไว้ที่:\n{1}\n\nช่วยแจ้งปัญหาได้ที่ {2}" },
         new[] { "crash.fatal", "Display Control has to close: {0}\n\nDetails were saved to:\n{1}\n\nPlease report it at {2}", "Display Control ต้องปิดตัวลง: {0}\n\nรายละเอียดถูกบันทึกไว้ที่:\n{1}\n\nช่วยแจ้งปัญหาได้ที่ {2}" }
     };

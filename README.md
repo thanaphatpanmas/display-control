@@ -6,7 +6,7 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 
 - Free and open source (MIT)
 - One small `.exe`, no runtime to install, no administrator rights needed
-- No account, no telemetry, no network access (except the update check, which only runs when you click it)
+- No account, no telemetry, no network access (except updates, which only happen when you click **Check for Updates**)
 
 ## Features
 
@@ -62,6 +62,10 @@ Get-FileHash .\DisplayControl.exe -Algorithm SHA256
 - Windows 10 version 1703 or later, or Windows 11 (64-bit)
 - External monitors need **DDC/CI** turned on in the monitor's own on-screen menu (it usually is). Some docks, KVM switches, adapters and TVs don't pass DDC/CI through; those monitors show "Brightness can't be changed"
 - A laptop's built-in screen is controlled through Windows (WMI), the same way as the brightness keys
+
+## Update
+
+Click **Check for Updates** in the tray panel or in **Settings → About**. If a new version is out, the installed app downloads it, checks its SHA-256, installs it and starts again. Your settings are kept. (The portable `DisplayControl.exe` opens the download page instead.)
 
 ## Uninstall
 
