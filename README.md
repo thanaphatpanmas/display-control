@@ -26,7 +26,8 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 
 | Where | How |
 | --- | --- |
-| Tray icon, left or right click | Panel with every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
+| Tray icon, left click | Opens or restores the main window |
+| Tray icon, right click | Panel with every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
 | `Ctrl + Alt + L` (anywhere) | Every light off, or back on if any is off. Change it under Settings → Keyboard shortcut |
 | App window | `F5` re-reads the monitors, for example after plugging one in or using its own buttons |
 

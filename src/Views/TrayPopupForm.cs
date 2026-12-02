@@ -18,7 +18,6 @@ class TrayPopupForm : Form
     readonly int padding = DisplayScale.Scale(12);
 
     readonly Timer dismissInactivePopup = new Timer { Interval = 25 };
-    bool showWithoutActivation;
     string shownFeatures;
 
     public event Action OpenRequested;
@@ -65,10 +64,10 @@ class TrayPopupForm : Form
         Theme.RoundCorners(Handle); // ignored before Windows 11
     }
 
-    protected override bool ShowWithoutActivation { get { return showWithoutActivation; } }
+    protected override bool ShowWithoutActivation { get { return true; } }
 
     // Opens next to the clicked tray icon, inside that screen's working area.
-    public void ShowNear(Point anchor, bool activate)
+    public void ShowNear(Point anchor)
     {
         Rectangle area = Screen.FromPoint(anchor).WorkingArea;
         int x = anchor.X - Width / 2;
@@ -78,10 +77,8 @@ class TrayPopupForm : Form
         y = Math.Max(area.Top + Gap, Math.Min(y, area.Bottom - Height - Gap));
         Location = new Point(x, y);
         errorLabel.Visible = false;
-        showWithoutActivation = !activate;
         Show();
-        if (activate) Activate();
-        else dismissInactivePopup.Start();
+        dismissInactivePopup.Start();
         service.Refresh(); // values may have changed with the monitor's own buttons
     }
 
@@ -217,7 +214,7 @@ class TrayPopupForm : Form
         const int WM_ACTIVATE = 0x0006;
         if (m.Msg == WM_ACTIVATE && ((int)m.WParam & 0xFFFF) == 0 && IsHiddenWindowOfThisApp(m.LParam))
         {
-            if (!showWithoutActivation || ContainsFocus) BeginInvoke((Action)Activate);
+            if (ContainsFocus) BeginInvoke((Action)Activate);
             return;
         }
         base.WndProc(ref m);

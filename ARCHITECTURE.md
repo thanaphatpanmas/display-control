@@ -1,6 +1,6 @@
 # Display Control — Architecture
 
-Brightness, contrast and colour control for every monitor connected to a Windows PC. It lives in the notification area: a left click opens a panel with one brightness slider per monitor; the app window has a page per monitor (picture, colour, estimated brightness, details), Sync displays and Settings.
+Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon to open the main window and right-click it for quick display controls. The main window has a page per monitor (picture, colour, estimated brightness, details), Sync displays and Settings.
 
 - Language/runtime: C# 5 on .NET Framework 4.x (WinForms), compiled with the `csc.exe` that ships with Windows — nothing to install. C# 6+ syntax (`?.`, `$""`, `=>` members) is unavailable with this compiler.
 - UI: Windows 11 (Fluent) look drawn by the app's own controls in `Ui/`, following the Windows light/dark setting and accent colour. The visual rules shared with the author's other apps are in [DESIGN.md](DESIGN.md).
@@ -21,16 +21,30 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | Test patterns on every display for matching by eye | `Views/MatchSession` (one window per monitor, shared pattern) + `Views/MatchPatternForm` (pattern + that monitor's controls) |
 | Model and reported luminance from the EDID | `Monitors/EdidInfo` (reads `HKLM\SYSTEM\CurrentControlSet\Enum\<id>\Device Parameters\EDID`) |
 | "≈ nits" estimates, peak override, estimated match points | `Monitors/Luminance` + `FeatureControl` (label) + `MainForm` (Estimated brightness section) |
-| Tray panel (left click) | `Views/TrayPopupForm` |
+| Tray panel (right click) | `Views/TrayPopupForm` |
 | App window | `Views/MainForm` (navigation pane + pages) |
 | Language, Start when Windows starts, About | `Settings/SettingsPage` (a page of the app window, applied at once) |
 | Check for Updates | `Tray/UpdateChecker` |
+
+## Notification area
+
+| Gesture | Result |
+| --- | --- |
+| Single left-click | `TrayApplicationContext.ShowMainWindow` hides the tray panel, opens or restores the main window, and activates it. The panel's **Open Display Control** command uses the same method. |
+| Right-click | `TrayApplicationContext.ShowPopup` opens the quick controls and app commands near the pointer, within the screen's work area. |
+| Escape or click outside the panel | Dismisses the panel. |
+
+`TrayApplicationContext` owns the `NotifyIcon`, the panel and the main window. Closing the main window leaves the tray app running. **Exit** shuts down the app.
+
+The panel shows without activation to keep the Windows hidden-icons flyout open. While inactive it polls for Escape and outside mouse presses. Once active, it dismisses on Escape or loss of focus, with special handling for focus moving to the app's hidden tray window. A short reopen guard keeps a right-click that dismissed the panel from immediately opening it again.
+
+After tray changes, check both a pinned icon and one in the hidden-icons flyout. Right-click to show the panel, click outside and press Escape in separate runs, then left-click with the panel open and with the main window minimized. Close the main window and check that the tray icon can reopen it.
 
 ## Data flow
 
 ```mermaid
 flowchart TD
-    Main["Program.Main<br/>single instance, show-window signal, crash reporting, UI sync context"] --> Tray["TrayApplicationContext<br/>tray icon, menu, panel, app window, settings owner"]
+    Main["Program.Main<br/>single instance, show-window signal, crash reporting, UI sync context"] --> Tray["TrayApplicationContext<br/>tray icon, panel, app window, settings owner"]
     Tray --> Popup["TrayPopupForm<br/>brightness per monitor"]
     Tray --> Window["MainForm<br/>display pages · Sync · Settings"]
     Window -- "IMainWindowHost" --> Tray
@@ -111,7 +125,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Views/                          # Windows and controls that show monitors
 │   │   ├── UnitSlider.cs               # Owner-drawn slider: 1 unit per arrow key, 10 per page key, ignores the wheel, accessible value
 │   │   ├── FeatureControl.cs           # − slider + value box for one monitor feature; follows changes from other windows
-│   │   ├── TrayPopupForm.cs            # Tray panel (left or right click): light switch and Overview sliders per monitor, Open / Settings / Check for Updates / Exit; hides when it loses focus
+│   │   ├── TrayPopupForm.cs            # Right-click tray panel with light switches, Overview sliders and app commands
 │   │   ├── MainForm.cs                 # App window: navigation pane (Overview, displays, Sync, Settings) and the display page (light, picture, colour, estimated brightness, details)
 │   │   ├── IMainWindowHost.cs          # What the app window needs from the running app (implemented by TrayApplicationContext)
 │   │   ├── SyncPage.cs                 # Brightness sync in three steps: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
@@ -127,7 +141,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   └── StartupRegistration.cs      # "Start with Windows" via the HKCU Run key (registry is the single source of truth)
 │   │
 │   └── Tray/                           # The always-running shell of the app
-│       ├── TrayApplicationContext.cs   # Tray icon + menu, opens the panel and the app window, owns and saves the settings
+│       ├── TrayApplicationContext.cs   # Routes tray clicks to the app window or panel, owns and saves the settings
 │       ├── TrayIcons.cs                # App icon (monitor with a half-lit screen) drawn at runtime at the exact tray size
 │       └── UpdateChecker.cs            # "Check for Updates": asks the GitHub releases API on click only, compares with AppInfo.Version
 │

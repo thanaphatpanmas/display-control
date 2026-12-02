@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// Owns everything that lives in the notification area: icon, the slider panel (left or right click), the app window
+// Owns everything that lives in the notification area: icon, the right-click slider panel, the app window
 // and the lights shortcut. The icon's screen goes dark while a display's light is off.
 class TrayApplicationContext : ApplicationContext, IMainWindowHost
 {
@@ -38,7 +38,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
 
         trayIcon.Icon = appIcon;
         trayIcon.Text = TrayTitle;
-        trayIcon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) TogglePopup(e.Button == MouseButtons.Left); };
+        trayIcon.MouseClick += OnTrayMouseClick;
         CreatePopup();
         trayIcon.Visible = true;
         lightsHotkey.Pressed += service.ToggleAllLights;
@@ -68,6 +68,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
 
     public void ShowMainWindow()
     {
+        if (popup.Visible) popup.Hide();
         if (mainForm == null)
         {
             mainForm = new MainForm(service, this);
@@ -92,10 +93,16 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         popup.VisibleChanged += delegate { if (!popup.Visible) popupHiddenAt = DateTime.UtcNow; };
     }
 
-    void TogglePopup(bool activate)
+    void OnTrayMouseClick(object sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) ShowMainWindow();
+        else if (e.Button == MouseButtons.Right) ShowPopup();
+    }
+
+    void ShowPopup()
     {
         if (popup.Visible || (DateTime.UtcNow - popupHiddenAt).TotalMilliseconds < ReopenGuardMilliseconds) return;
-        popup.ShowNear(Cursor.Position, activate);
+        popup.ShowNear(Cursor.Position);
     }
 
     // The panel, the pages and the service share these objects, so a change made anywhere is the one that is saved.

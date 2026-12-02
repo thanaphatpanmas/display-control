@@ -2,6 +2,10 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.2.1] - 2026-12-02
+
+- Left-click the tray icon to open or restore Display Control. Right-click opens the quick controls and keeps the Windows hidden-icons flyout open.
+
 ## [1.2.0] - 2026-12-02
 
 - **Overview** page, where the window now opens: every display with the sliders you choose to show (brightness by default; contrast and colour can be added). The tray panel shows the same sliders

@@ -131,7 +131,7 @@ Colours follow the system light/dark setting, read when the app starts or a wind
 
 ### Tray flyout and menu-bar window
 
-- Opens with a left click on the tray icon, next to the icon and inside the work area. It is 340–380 wide, Background, with system rounded corners, a drop shadow and a 1 px ControlBorder.
+- A tray flyout opens next to the icon and inside the work area. Each app's click behavior is documented in [ARCHITECTURE.md](ARCHITECTURE.md#notification-area). The flyout is 340–380 wide, Background, with system rounded corners, a drop shadow and a 1 px ControlBorder.
 - It closes when it loses focus or on Esc, and a click on the icon that closed it must not reopen it.
 - Content first (for example one slider per display), then a separator, then commands as subtle buttons 36 high with icons, then a separator and Exit.
 - **macOS:** `MenuBarExtra` with `.window` style and the same content. The menu-bar icon is a monochrome template image.
