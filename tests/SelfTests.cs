@@ -699,6 +699,28 @@ static class SelfTests
                 PumpFor(200);
                 Check(!menu.Visible, "a click in the app window closes the tray panel");
             }
+            // Opening the menu refreshes the monitors, and the main window rebuilds its buttons; removing its focused
+            // button used to focus the next one, which brought the window up and closed the menu.
+            using (var mainForm = new MainForm(service, host) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = System.Drawing.Point.Empty })
+            using (var taskbar = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(0, 0, 200, 100) })
+            using (var icon = new NotifyIcon())
+            using (ContextMenuStrip menu = TrayPanel.CreateMenu())
+            {
+                TrayPanel.Host(menu, new TrayPanel(service));
+                icon.ContextMenuStrip = menu;
+                mainForm.Show();
+                mainForm.Activate();
+                FindAll<ThemedButton>(mainForm).First(b => b.Text == Loc.T("overview.title")).Focus();
+                // Clicking the tray icon first takes activation away from the app window.
+                taskbar.Show();
+                taskbar.Activate();
+                PumpFor(200);
+                typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(icon, null);
+                PumpFor(300);
+                RaiseMonitorsChanged(service);
+                PumpFor(300);
+                Check(menu.Visible && !mainForm.ContainsFocus, "a refresh while the tray panel is open leaves the panel open and the main window in the background");
+            }
             using (var panel = new TrayPanel(service))
             {
                 FeatureControl first = FindAll<FeatureControl>(panel).First();

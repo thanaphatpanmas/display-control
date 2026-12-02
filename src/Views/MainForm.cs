@@ -103,7 +103,15 @@ class MainForm : ThemedForm
         string state = SyncState();
         if (state == shownSyncState) return;
         shownSyncState = state;
+        ForgetFocusWhileInBackground();
         if (currentPage == MainPage.Monitor) ShowPage(MainPage.Monitor);
+    }
+
+    // Removing the focused control makes WinForms focus the next one, and focusing activates this window, which closes
+    // the tray menu whose opening refreshed the monitors.
+    void ForgetFocusWhileInBackground()
+    {
+        if (!ContainsFocus) ActiveControl = null;
     }
 
     string SyncState()
@@ -180,6 +188,7 @@ class MainForm : ThemedForm
 
     void OnMonitorsChanged()
     {
+        ForgetFocusWhileInBackground();
         RebuildNavList();
         if (currentPage == MainPage.Settings) UpdateNavSelection(); // don't rebuild the page the user may be editing
         else ShowPage(currentPage);
