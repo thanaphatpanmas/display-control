@@ -31,6 +31,9 @@ static class SelfTests
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     static extern int DwmFlush();
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr windowHandle, int message, IntPtr wParam, IntPtr lParam);
+
     const int PrintWindowRenderFullContent = 2;
 
     // The app window's host; the tests only render, so changes are just remembered.
@@ -587,8 +590,8 @@ static class SelfTests
                         mainForm.ShowSettingsPage();
                         RenderForm(mainForm, "settings-" + language + "-" + theme);
                     }
-                    using (var popup = new TrayPopupForm(service))
-                        RenderForm(popup, "tray-panel-" + language + "-" + theme);
+                    using (var panel = new TrayPanel(service))
+                        RenderPanel(panel, "tray-panel-" + language + "-" + theme);
                 }
             }
             Theme.Override(false);
@@ -648,22 +651,53 @@ static class SelfTests
                 Check(FindAll<FeatureControl>(mainForm).Count(c => !c.Slider.Enabled) == 4, "the colour sliders turn disabled at once");
                 lockColor.Checked = false;
             }
-            using (var popup = new TrayPopupForm(service))
+            using (var panel = new TrayPanel(service))
             {
-                RenderForm(popup, "tray-panel-everything");
-                Check(FindAll<FeatureControl>(popup).Count == 9 && FindAll<LightSwitch>(popup).Count == 2, "the tray panel shows the Overview's sliders and a light switch per display");
+                RenderPanel(panel, "tray-panel-everything");
+                Check(FindAll<FeatureControl>(panel).Count == 9 && FindAll<LightSwitch>(panel).Count == 2, "the tray panel shows the Overview's sliders and a light switch per display");
             }
-            using (var popup = new TrayPopupForm(service))
+            using (ContextMenuStrip menu = TrayPanel.CreateMenu())
             {
-                FeatureControl first = FindAll<FeatureControl>(popup).First();
+                var panel = new TrayPanel(service);
+                TrayPanel.Host(menu, panel);
+                Check(menu.Items.Count == 1 && ((ToolStripControlHost)menu.Items[0]).Control == panel && menu.Items[0].Size == panel.Size, "the tray menu hosts the panel at its size");
+                bool opened = false;
+                panel.OpenRequested += delegate { opened = true; };
+                menu.Show(new System.Drawing.Point(OffScreenCoordinate, OffScreenCoordinate));
+                FindAll<ThemedButton>(panel).First(b => b.Text == Loc.T("menu.open")).PerformClick();
+                Check(opened && !menu.Visible, "a command closes the menu, then runs");
+            }
+            // The tray icon's right click runs NotifyIcon.ShowContextMenu; this repeats it with the app window open, the case
+            // in which the old custom panel window closed by itself.
+            using (var appWindow = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(0, 0, 300, 200) })
+            using (var icon = new NotifyIcon())
+            using (ContextMenuStrip menu = TrayPanel.CreateMenu())
+            {
+                TrayPanel.Host(menu, new TrayPanel(service));
+                icon.ContextMenuStrip = menu;
+                appWindow.Show();
+                appWindow.Activate();
+                PumpFor(200);
+                typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(icon, null);
+                PumpFor(600);
+                Check(menu.Visible, "the tray panel opens and stays open while the app window is open");
+                const int WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202;
+                PostMessage(appWindow.Handle, WM_LBUTTONDOWN, new IntPtr(1), new IntPtr(50 << 16 | 50));
+                PostMessage(appWindow.Handle, WM_LBUTTONUP, IntPtr.Zero, new IntPtr(50 << 16 | 50));
+                PumpFor(200);
+                Check(!menu.Visible, "a click in the app window closes the tray panel");
+            }
+            using (var panel = new TrayPanel(service))
+            {
+                FeatureControl first = FindAll<FeatureControl>(panel).First();
                 IList<MonitorInfo> refreshed = SampleMonitors();
                 refreshed.First(m => m.Id == first.MonitorId).Brightness.Current = 33;
                 SetMonitors(service, refreshed);
                 RaiseMonitorsChanged(service);
-                Check(FindAll<FeatureControl>(popup).First() == first && first.Slider.Value == 33, "a refresh with the same displays keeps the panel's rows (no flicker) and shows the new values");
+                Check(FindAll<FeatureControl>(panel).First() == first && first.Slider.Value == 33, "a refresh with the same displays keeps the panel's rows (no flicker) and shows the new values");
                 refreshed.First(m => m.Id == first.MonitorId).Name = "Renamed";
                 RaiseMonitorsChanged(service);
-                Check(FindAll<FeatureControl>(popup).First() != first, "a refresh that changes the displays rebuilds the panel");
+                Check(FindAll<FeatureControl>(panel).First() != first, "a refresh that changes the displays rebuilds the panel");
                 SetMonitors(service, sample);
             }
             service.SetLight("SAMPLE\\2", true);
@@ -755,6 +789,16 @@ static class SelfTests
         return monitors;
     }
 
+    static void PumpFor(int milliseconds)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (waited.ElapsedMilliseconds < milliseconds)
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+    }
+
     static void RaiseMonitorsChanged(MonitorService service)
     {
         var handler = (Action)typeof(MonitorService).GetField("MonitorsChanged", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(service);
@@ -790,6 +834,17 @@ static class SelfTests
             found.AddRange(FindAll<T>(child));
         }
         return found;
+    }
+
+    // The tray panel is shown inside a menu; for the picture it sits in a plain borderless window of its size.
+    static void RenderPanel(TrayPanel panel, string name)
+    {
+        using (var form = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, AutoScaleMode = AutoScaleMode.None, ClientSize = panel.Size })
+        {
+            form.Controls.Add(panel);
+            RenderForm(form, name);
+            form.Controls.Remove(panel);
+        }
     }
 
     static void RenderForm(Form form, string name)

@@ -46,7 +46,7 @@ Contrast and colour don't sync; the gray-step, contrast-check and red/green/blue
 
 Pick one:
 
-- **Installer**: download `DisplayControl-Setup-<version>.exe` from [Releases](https://github.com/thanaphatpanmas/display-control/releases/latest). By default it installs for your user only, without administrator rights, and adds a Start menu entry and an uninstaller. Choose **Install for all users** at the start, or run it with `/ALLUSERS`, to install into `C:\Program Files\Display Control` instead. Windows will ask for administrator rights.
+- **Installer**: download `DisplayControl-Setup-<version>.exe` from [Releases](https://github.com/thanaphatpanmas/display-control/releases/latest). It installs for all users into `C:\Program Files\Display Control` (you can pick another folder on the first install), so Windows asks for administrator rights, and adds a Start menu entry and an uninstaller. A copy that an older installer put in your user folder (`%LOCALAPPDATA%\Programs`) is removed, and "Start when Windows starts" stays as it was.
 - **Portable**: download `DisplayControl.exe` and run it from anywhere. Turn on **Start when Windows starts** in the app's Settings if you want it there after a reboot.
 
 ### "Windows protected your PC"

@@ -4,7 +4,7 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 
 - Language/runtime: C# 5 on .NET Framework 4.x (WinForms), compiled with the `csc.exe` that ships with Windows — nothing to install. C# 6+ syntax (`?.`, `$""`, `=>` members) is unavailable with this compiler.
 - UI: Windows 11 (Fluent) look drawn by the app's own controls in `Ui/`, following the Windows light/dark setting and accent colour. The visual rules shared with the author's other apps are in [DESIGN.md](DESIGN.md).
-- Output: one portable `DisplayControl.exe` (version, icon and manifest embedded), optionally wrapped in a per-user Inno Setup installer. Releases are built by GitHub Actions; see [RELEASING.md](RELEASING.md).
+- Output: one portable `DisplayControl.exe` (version, icon and manifest embedded), optionally wrapped in an Inno Setup installer that installs for all users into `C:\Program Files\Display Control` by default (the folder can be changed on the first install). Releases are built by GitHub Actions; see [RELEASING.md](RELEASING.md).
 
 ## Features
 
@@ -21,7 +21,7 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | Test patterns on every display for matching by eye | `Views/MatchSession` (one window per monitor, shared pattern) + `Views/MatchPatternForm` (pattern + that monitor's controls) |
 | Model and reported luminance from the EDID | `Monitors/EdidInfo` (reads `HKLM\SYSTEM\CurrentControlSet\Enum\<id>\Device Parameters\EDID`) |
 | "≈ nits" estimates, peak override, estimated match points | `Monitors/Luminance` + `FeatureControl` (label) + `MainForm` (Estimated brightness section) |
-| Tray panel (right click) | `Views/TrayPopupForm` |
+| Tray panel (right click) | `Views/TrayPanel`, hosted in the icon's `ContextMenuStrip` |
 | App window | `Views/MainForm` (navigation pane + pages) |
 | Language, App theme, Start when Windows starts, About | `Settings/SettingsPage` (a page of the app window, applied at once) |
 | Check for Updates and in-app install | `Tray/UpdateChecker` (newer release, its installer + SHA256SUMS) + `Tray/UpdateInstaller` (download, SHA-256 check, run the installer in update mode) |
@@ -30,22 +30,22 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 
 | Gesture | Result |
 | --- | --- |
-| Single left-click | `TrayApplicationContext.ShowMainWindow` hides the tray panel, opens or restores the main window, and activates it. The panel's **Open Display Control** command uses the same method. |
-| Right-click | `TrayApplicationContext.ShowPopup` opens the quick controls and app commands near the pointer, within the screen's work area. |
-| Escape or click outside the panel | Dismisses the panel. |
+| Single left-click | `TrayApplicationContext.ShowMainWindow` closes the tray panel, opens or restores the main window, and activates it. The panel's **Open Display Control** command uses the same method. |
+| Right-click | Opens the quick controls and app commands: the `NotifyIcon`'s own `ContextMenuStrip`, which holds `TrayPanel`. |
+| Escape, a click outside the panel, or a switch to any window (the main window too) | Closes the panel. |
 
-`TrayApplicationContext` owns the `NotifyIcon`, the panel and the main window. Closing the main window leaves the tray app running. **Exit** shuts down the app.
+`TrayApplicationContext` owns the `NotifyIcon`, the tray menu with its panel, and the main window. Closing the main window leaves the tray app running. **Exit** shuts down the app.
 
-The panel shows without activation to keep the Windows hidden-icons flyout open. While inactive it polls for Escape and outside mouse presses. Once active, it dismisses on Escape or loss of focus, with special handling for focus moving to the app's hidden tray window. A short reopen guard keeps a right-click that dismissed the panel from immediately opening it again.
+The panel works like Snapshot's tray menu: it is the single item (`ToolStripControlHost`) of `trayIcon.ContextMenuStrip`, so WinForms and Windows open it next to the icon and close it with the standard menu handling. The app has no show/dismiss logic of its own. Earlier versions used a borderless window that guessed when to close from focus changes and mouse polling, and kept breaking: closing as it opened, or closing while the main window was open. Don't go back to a custom window. The menu's `Opening` event refreshes the monitors, and puts in a new panel when the scale has changed. A command first closes the menu, then runs. **Exit** is posted, so the menu is not disposed inside its own click.
 
-After tray changes, check both a pinned icon and one in the hidden-icons flyout. Right-click to show the panel, click outside and press Escape in separate runs, then left-click with the panel open and with the main window minimized. Close the main window and check that the tray icon can reopen it.
+After tray changes, check both a pinned icon and one in the hidden-icons flyout, each with the main window closed, open, and minimized. Right-click to show the panel, then click outside, press Escape, and click the main window, in separate runs. Drag a slider and type a value in the panel. Close the main window and check that the left-click reopens it.
 
 ## Data flow
 
 ```mermaid
 flowchart TD
     Main["Program.Main<br/>single instance, show-window signal, crash reporting, UI sync context"] --> Tray["TrayApplicationContext<br/>tray icon, panel, app window, settings owner"]
-    Tray --> Popup["TrayPopupForm<br/>brightness per monitor"]
+    Tray --> Popup["TrayPanel in the tray ContextMenuStrip<br/>light and sliders per monitor"]
     Tray --> Window["MainForm<br/>display pages · Sync · Settings"]
     Window -- "IMainWindowHost" --> Tray
     Window --> Settings["SettingsPage → AppSettings → SettingsStore (settings.ini)"]
@@ -125,7 +125,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Views/                          # Windows and controls that show monitors
 │   │   ├── UnitSlider.cs               # Owner-drawn slider: 1 unit per arrow key, 10 per page key, ignores the wheel, accessible value
 │   │   ├── FeatureControl.cs           # − slider + value box for one monitor feature; follows changes from other windows
-│   │   ├── TrayPopupForm.cs            # Right-click tray panel with light switches, Overview sliders and app commands
+│   │   ├── TrayPanel.cs                # Right-click tray panel (light switches, Overview sliders, app commands) and the menu that hosts it
 │   │   ├── MainForm.cs                 # App window: navigation pane (Overview, displays, Sync, Settings) and the display page (light, picture, colour, estimated brightness, details)
 │   │   ├── IMainWindowHost.cs          # What the app window needs from the running app (implemented by TrayApplicationContext)
 │   │   ├── SyncPage.cs                 # Brightness sync in three steps: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
@@ -156,7 +156,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   └── DisplayControl.manifest         # Embedded app manifest: per-monitor-v2 DPI, asInvoker, Windows 10/11
 │
 ├── installer/
-│   └── DisplayControl.iss              # Inno Setup script: per-user install, Start menu, optional startup, uninstaller → dist/
+│   └── DisplayControl.iss              # Inno Setup script: all-users install (Program Files by default, asks for admin), removes an older per-user copy, Start menu, optional startup, uninstaller → dist/
 │
 ├── .github/
 │   ├── workflows/ci.yml                # Self-tests + build on every push and pull request
@@ -188,8 +188,9 @@ Where the tool reads, writes or registers anything once it is running. This is t
     └── crash.log                       # Written only after an unexpected error (time, version, Windows version, stack trace);
                                         # started afresh once it passes 256 KB; never sent anywhere
 
-[Wherever DisplayControl.exe is placed]/  # Portable copy: anywhere. Installer: %LOCALAPPDATA%\Programs\Display Control\ (default, per user)
-                                        # or C:\Program Files\Display Control\ ("Install for all users" or /ALLUSERS; asks for admin)
+[Wherever DisplayControl.exe is placed]/  # Portable copy: anywhere. Installer: C:\Program Files\Display Control\ by default (asks for admin);
+                                        # another folder can be chosen on the first install, and updates keep it. There is no per-user install:
+                                        # a copy in %LOCALAPPDATA%\Programs from an older installer is uninstalled by the next one
 ├── DisplayControl.exe                  # Reads no sidecar files
 ├── LICENSE.txt                         # Installer only
 └── unins000.exe / .dat                 # Installer only: the uninstaller
@@ -202,7 +203,7 @@ HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
 └── Display Control = "<path>\DisplayControl.exe" --background
                                         # Written only while "Start when Windows starts" is on (or the installer's startup task); unticking or uninstalling deletes the value
 
-HKEY_CURRENT_USER (per user) or HKEY_LOCAL_MACHINE (all users)\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7A3C82BF-…}_is1
+HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7A3C82BF-…}_is1
                                         # Installer only: the "Installed apps" entry, removed by the uninstaller
 
 # Process-scoped — released on exit

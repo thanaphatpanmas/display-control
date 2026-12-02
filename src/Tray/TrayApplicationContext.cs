@@ -13,8 +13,6 @@ using System.Windows.Forms;
 class TrayApplicationContext : ApplicationContext, IMainWindowHost
 {
     const int NotificationMilliseconds = 5000;
-    // A click on the icon first closes an open panel (it loses focus); that same click must not reopen it.
-    const int ReopenGuardMilliseconds = 300;
 
     readonly MonitorService service = new MonitorService();
     readonly NotifyIcon trayIcon = new NotifyIcon();
@@ -23,9 +21,9 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     readonly GlobalHotkey lightsHotkey = new GlobalHotkey();
     readonly Dictionary<string, BlackoutForm> blackouts = new Dictionary<string, BlackoutForm>();
     AppSettings settings;
-    TrayPopupForm popup;
+    ContextMenuStrip trayMenu;
+    TrayPanel trayPanel; // created when the menu first opens
     MainForm mainForm;
-    DateTime popupHiddenAt = DateTime.MinValue;
     bool isUpdating;
 
     public TrayApplicationContext(bool showWindow)
@@ -45,7 +43,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         trayIcon.Icon = appIcon;
         trayIcon.Text = TrayTitle;
         trayIcon.MouseClick += OnTrayMouseClick;
-        CreatePopup();
+        CreateTrayMenu();
         trayIcon.Visible = true;
         lightsHotkey.Pressed += service.ToggleAllLights;
         RegisterLightsShortcut();
@@ -60,7 +58,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         trayIcon.Dispose();
         lightsHotkey.Dispose();
         if (mainForm != null) mainForm.Dispose();
-        popup.Dispose();
+        trayMenu.Dispose();
         foreach (BlackoutForm blackout in blackouts.Values) blackout.Dispose();
         service.Dispose();
         appIcon.Dispose();
@@ -75,7 +73,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
 
     public void ShowMainWindow()
     {
-        if (popup.Visible) popup.Hide();
+        if (trayMenu.Visible) trayMenu.Close();
         if (mainForm == null)
         {
             DisplayScale.UseDisplayAt(Cursor.Position); // it opens centred on the display with the pointer
@@ -119,33 +117,39 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         form.Activate();
     }
 
-    void CreatePopup()
+    // The right-click panel lives in the icon's ContextMenuStrip, like Snapshot's tray menu: Windows' menu handling opens it
+    // next to the icon and closes it on Esc, a click elsewhere or a switch to any window, this app's included.
+    void CreateTrayMenu()
     {
-        popup = new TrayPopupForm(service);
-        popup.OpenRequested += ShowMainWindow;
-        popup.SettingsRequested += OpenSettings;
-        popup.CheckUpdatesRequested += CheckForUpdates;
-        popup.ExitRequested += ExitThread;
-        popup.VisibleChanged += delegate { if (!popup.Visible) popupHiddenAt = DateTime.UtcNow; };
+        ContextMenuStrip previous = trayMenu;
+        trayMenu = TrayPanel.CreateMenu();
+        trayMenu.Opening += delegate
+        {
+            // With the app window open everything keeps its scale; otherwise the panel follows the tray's display.
+            if (mainForm == null) DisplayScale.UseDisplayAt(Cursor.Position);
+            if (trayPanel == null || trayPanel.LayoutFactor != DisplayScale.Factor) PutNewPanelInMenu();
+            trayPanel.PrepareToShow();
+        };
+        trayIcon.ContextMenuStrip = trayMenu;
+        trayPanel = null; // the old one goes with the old menu
+        if (previous != null) previous.Dispose();
+    }
+
+    void PutNewPanelInMenu()
+    {
+        foreach (ToolStripItem old in trayMenu.Items.Cast<ToolStripItem>().ToList()) old.Dispose(); // disposes the old panel too
+        trayPanel = new TrayPanel(service);
+        trayPanel.OpenRequested += ShowMainWindow;
+        trayPanel.SettingsRequested += OpenSettings;
+        trayPanel.CheckUpdatesRequested += CheckForUpdates;
+        // Exiting disposes the menu, which must not happen inside the click on one of its own buttons.
+        trayPanel.ExitRequested += delegate { SynchronizationContext.Current.Post(delegate { ExitThread(); }, null); };
+        TrayPanel.Host(trayMenu, trayPanel);
     }
 
     void OnTrayMouseClick(object sender, MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Left) ShowMainWindow();
-        else if (e.Button == MouseButtons.Right) ShowPopup();
-    }
-
-    void ShowPopup()
-    {
-        if (popup.Visible || (DateTime.UtcNow - popupHiddenAt).TotalMilliseconds < ReopenGuardMilliseconds) return;
-        // With the app window open everything keeps its scale; otherwise the panel follows the tray's display.
-        if (mainForm == null) DisplayScale.UseDisplayAt(Cursor.Position);
-        if (popup.LayoutFactor != DisplayScale.Factor)
-        {
-            popup.Dispose();
-            CreatePopup();
-        }
-        popup.ShowNear(Cursor.Position);
     }
 
     // The panel, the pages and the service share these objects, so a change made anywhere is the one that is saved.
@@ -198,7 +202,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
             blackout.Bounds = display.Value; // Show can move a new window; put it back over its display
         }
         // The panel that switched a light off stays usable above the cover.
-        if (dark.Count > 0 && popup.Visible) popup.BringToFront();
+        if (dark.Count > 0 && trayMenu.Visible) trayMenu.BringToFront();
     }
 
     void OpenSettings()
@@ -240,8 +244,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         SynchronizationContext.Current.Post(delegate
         {
             ShowLightState();
-            popup.Dispose();
-            CreatePopup();
+            CreateTrayMenu();
             if (themeChanged) ReplaceMainWindow();
             else if (mainForm != null) mainForm.RebuildForLanguage();
         }, null);

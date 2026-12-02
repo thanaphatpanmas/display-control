@@ -4,45 +4,36 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
-// The panel that opens from a click on the tray icon: per monitor its light switch and the sliders chosen on the
-// Overview page (brightness by default), then app commands. It hides as soon as it loses focus, like a menu.
-class TrayPopupForm : Form
+// The quick controls on the tray icon's right click: per monitor its light switch and the sliders chosen on the Overview
+// page (brightness by default), then app commands. It is hosted in a ContextMenuStrip (see Tray), so Windows' own menu
+// handling opens and closes it, the same way as every tray menu.
+class TrayPanel : Panel
 {
-    const int CS_DROPSHADOW = 0x20000;
-    const int Gap = 8;
-
     readonly MonitorService service;
     readonly FlowLayoutPanel content = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = Point.Empty };
     readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Theme.Danger, Font = Theme.Caption, UseMnemonic = false, Visible = false };
     readonly int contentWidth = DisplayScale.Scale(380);
     readonly int padding = DisplayScale.Scale(12);
     readonly float layoutFactor = DisplayScale.Factor;
-
-    readonly Timer dismissInactivePopup = new Timer { Interval = 25 };
     string shownFeatures;
     string shownLayout;
 
+    // A command was chosen; the menu closes before the command runs.
+    public event Action CloseRequested;
     public event Action OpenRequested;
     public event Action SettingsRequested;
     public event Action CheckUpdatesRequested;
     public event Action ExitRequested;
 
-    public TrayPopupForm(MonitorService service)
+    public TrayPanel(MonitorService service)
     {
         this.service = service;
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
-        ShowInTaskbar = false;
-        TopMost = true;
-        KeyPreview = true;
         BackColor = Theme.Background;
         ForeColor = Theme.Text;
         Font = Theme.Body;
-        Text = AppInfo.Name;
+        Margin = Padding.Empty;
         content.Padding = new Padding(0, padding / 2, 0, padding / 2);
         Controls.Add(content);
-        dismissInactivePopup.Tick += DismissInactivePopup;
 
         service.MonitorsChanged += OnMonitorsChanged;
         service.WriteFailed += ShowWriteError;
@@ -50,43 +41,41 @@ class TrayPopupForm : Form
         Rebuild();
     }
 
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            CreateParams parameters = base.CreateParams;
-            parameters.ClassStyle |= CS_DROPSHADOW;
-            return parameters;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        Theme.RoundCorners(Handle); // ignored before Windows 11
-    }
-
-    protected override bool ShowWithoutActivation { get { return true; } }
-
     public float LayoutFactor
     {
         get { return layoutFactor; }
     }
 
-    // Opens next to the clicked tray icon, inside that screen's working area.
-    public void ShowNear(Point anchor)
+    // Called as the menu opens: values may have changed with the monitor's own buttons.
+    public void PrepareToShow()
     {
-        Rectangle area = Screen.FromPoint(anchor).WorkingArea;
-        int x = anchor.X - Width / 2;
-        int y = anchor.Y - Height - Gap;
-        if (y < area.Top) y = anchor.Y + Gap;
-        x = Math.Max(area.Left + Gap, Math.Min(x, area.Right - Width - Gap));
-        y = Math.Max(area.Top + Gap, Math.Min(y, area.Bottom - Height - Gap));
-        Location = new Point(x, y);
         errorLabel.Visible = false;
-        Show();
-        dismissInactivePopup.Start();
-        service.Refresh(); // values may have changed with the monitor's own buttons
+        FitContent();
+        service.Refresh();
+    }
+
+    // The menu the panel lives in, styled like the rest of the app: Background fill, ControlBorder outline, rounded corners.
+    public static ContextMenuStrip CreateMenu()
+    {
+        var menu = new ContextMenuStrip
+        {
+            Renderer = new MenuRenderer(),
+            ShowImageMargin = false,
+            ShowCheckMargin = false,
+            Padding = Padding.Empty,
+            BackColor = Theme.Background,
+            DropShadowEnabled = true
+        };
+        menu.HandleCreated += delegate { Theme.RoundCorners(menu.Handle); };
+        return menu;
+    }
+
+    public static void Host(ContextMenuStrip menu, TrayPanel panel)
+    {
+        var host = new ToolStripControlHost(panel) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = panel.Size };
+        menu.Items.Add(host);
+        panel.Resize += delegate { host.Size = panel.Size; };
+        panel.CloseRequested += delegate { menu.Close(ToolStripDropDownCloseReason.ItemClicked); };
     }
 
     // Opening the panel refreshes the monitors; rebuilding every row while it is on screen made it flicker, so the rows
@@ -138,8 +127,13 @@ class TrayPopupForm : Form
         AddCommand(Glyphs.Close, "menu.exit", delegate { Raise(ExitRequested); });
 
         content.ResumeLayout(true);
-        ClientSize = new Size(contentWidth, content.PreferredSize.Height);
+        FitContent();
         ResumeLayout(true);
+    }
+
+    void FitContent()
+    {
+        Size = new Size(contentWidth, content.PreferredSize.Height);
     }
 
     // The name with the light switch beside it, then one slider per chosen feature, each named when there are several.
@@ -226,7 +220,7 @@ class TrayPopupForm : Form
 
     void Raise(Action handler)
     {
-        Hide();
+        if (CloseRequested != null) CloseRequested();
         if (handler != null) handler();
     }
 
@@ -234,78 +228,28 @@ class TrayPopupForm : Form
     {
         errorLabel.Text = string.Format(Loc.T("monitor.writeFailed"), Loc.T("feature." + feature), message);
         errorLabel.Visible = true;
-        ClientSize = new Size(contentWidth, content.PreferredSize.Height);
+        FitContent();
     }
 
-    // After a right click the shell activates the tray icon's own hidden window (for a context menu the app doesn't
-    // have); losing focus to an invisible window of this app keeps the panel open and takes the focus back.
-    protected override void WndProc(ref Message m)
+    class MenuRenderer : ToolStripProfessionalRenderer
     {
-        const int WM_ACTIVATE = 0x0006;
-        if (m.Msg == WM_ACTIVATE && ((int)m.WParam & 0xFFFF) == 0 && IsHiddenWindowOfThisApp(m.LParam))
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            if (ContainsFocus) BeginInvoke((Action)Activate);
-            return;
+            using (var brush = new SolidBrush(Theme.Background))
+                e.Graphics.FillRectangle(brush, e.AffectedBounds);
         }
-        base.WndProc(ref m);
-    }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int key);
-
-    // Control.MouseButtons reads this thread's input state, which can still hold the right click that opened the panel
-    // (the click went to the taskbar, not here) and closed it at once; the live state comes from GetAsyncKeyState.
-    void DismissInactivePopup(object sender, EventArgs e)
-    {
-        bool buttonDown = GetAsyncKeyState((int)Keys.LButton) < 0 || GetAsyncKeyState((int)Keys.RButton) < 0 || GetAsyncKeyState((int)Keys.MButton) < 0;
-        if (GetAsyncKeyState((int)Keys.Escape) < 0 || (buttonDown && !Bounds.Contains(Cursor.Position)))
-            Hide();
-    }
-
-    protected override void OnVisibleChanged(EventArgs e)
-    {
-        if (!Visible) dismissInactivePopup.Stop();
-        base.OnVisibleChanged(e);
-    }
-
-    protected override void OnActivated(EventArgs e)
-    {
-        dismissInactivePopup.Stop();
-        base.OnActivated(e);
-    }
-
-    static bool IsHiddenWindowOfThisApp(IntPtr windowHandle)
-    {
-        int processId;
-        if (windowHandle == IntPtr.Zero || NativeMethods.IsWindowVisible(windowHandle)) return false;
-        NativeMethods.GetWindowThreadProcessId(windowHandle, out processId);
-        return processId == System.Diagnostics.Process.GetCurrentProcess().Id;
-    }
-
-    protected override void OnDeactivate(EventArgs e)
-    {
-        base.OnDeactivate(e);
-        Hide();
-    }
-
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (e.KeyCode == Keys.Escape) Hide();
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        using (var border = new Pen(Theme.ControlBorder))
-            e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (var border = new Pen(Theme.ControlBorder))
+                e.Graphics.DrawRectangle(border, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            dismissInactivePopup.Dispose();
             service.MonitorsChanged -= OnMonitorsChanged;
             service.WriteFailed -= ShowWriteError;
             service.SettingsChanged -= OnSettingsChanged;

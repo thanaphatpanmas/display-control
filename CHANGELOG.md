@@ -2,8 +2,14 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.4.1] - 2026-12-03
+
+- The tray panel is now a real tray menu, like Snapshot's: Windows opens it next to the icon and closes it on Esc, a click elsewhere or a switch to another window. It no longer closes on its own, with or without the app window open
+- The installer installs into `C:\Program Files\Display Control` by default (you can still pick another folder on the first install) and asks for administrator rights; the "only for me" install into your user folder is gone. A copy an older installer put in `%LOCALAPPDATA%\Programs` is uninstalled during the upgrade, and "Start when Windows starts" is kept
+
 ## [1.4.0] - 2026-12-03
 
+- Opening the tray panel no longer makes it flicker
 - **Updates install from inside the app**, like Snapshot: Check for Updates downloads the new installer, verifies its SHA-256 against the release's SHA256SUMS.txt, installs over the current version and restarts Display Control. Settings are kept. Portable copies still open the download page
 
 ## [1.3.0] - 2026-12-03
