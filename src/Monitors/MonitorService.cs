@@ -366,9 +366,16 @@ class MonitorService : IDisposable
         physicalHandles.Clear();
     }
 
+    // A result that arrives after Dispose is dropped: the app is exiting and the tray icon and windows are already gone
+    // (setting the icon of a disposed NotifyIcon crashed while the installer closed the app).
     void Post(SendOrPostCallback action)
     {
-        uiContext.Post(action, null);
+        uiContext.Post(delegate(object state)
+        {
+            bool isStopping;
+            lock (gate) isStopping = stopping;
+            if (!isStopping) action(state);
+        }, null);
     }
 
     static List<IntPtr> EnumerateMonitorHandles()

@@ -490,6 +490,18 @@ static class SelfTests
     // Reads the real monitors without changing anything. CI machines usually have none that answer DDC/CI.
     static void TestConnectedMonitors()
     {
+        // The crash in 1.2.0's log: a refresh finished, its result waited in the message queue while the app exited, and
+        // then updated the disposed tray icon. Without pumping, the result stays queued until after Dispose. A refresh takes
+        // well under 5 s here; were it slower, the check would pass without proving anything rather than fail.
+        bool lateResult = false;
+        var exiting = new MonitorService();
+        exiting.MonitorsChanged += delegate { lateResult = true; };
+        exiting.Refresh();
+        Thread.Sleep(5000);
+        exiting.Dispose();
+        PumpFor(300);
+        Check(!lateResult, "a refresh that finishes as the app exits changes nothing afterwards");
+
         using (var service = new MonitorService())
         {
             bool done = false;
