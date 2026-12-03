@@ -171,12 +171,13 @@ static class SettingsStore
     }
 
     // <layout>|<light>|<resolutions>|<shortcut>|<monitor id>|<monitor name>|<name>. The name comes last so it may hold
-    // '|'; a monitor name can't, so its '|' are dropped. Resolutions are <width>x<height>@<monitor id>@<monitor name>,
-    // joined by ';', whose monitor names lose their ';'.
+    // '|'; a monitor name can't, so its '|' are dropped. Resolutions are <width>x<height>[x<scale %>]@<monitor id>@<monitor
+    // name>, joined by ';', whose monitor names lose their ';'; 0x0 leaves the resolution as is. The scale is written only
+    // when set, so presets without one stay readable by 1.6.0.
     static string FormatPreset(DisplayPreset preset)
     {
         string resolutions = string.Join(";", preset.Resolutions.Select(r =>
-            r.Width + "x" + r.Height + "@" + r.MonitorId + "@" + (r.MonitorName ?? string.Empty).Replace("|", string.Empty).Replace(";", string.Empty)).ToArray());
+            r.Width + "x" + r.Height + (r.ScalePercent > 0 ? "x" + r.ScalePercent : string.Empty) + "@" + r.MonitorId + "@" + (r.MonitorName ?? string.Empty).Replace("|", string.Empty).Replace(";", string.Empty)).ToArray());
         return string.Join("|", new[]
         {
             preset.Layout.ToString(), preset.Light.ToString(), resolutions, ((int)preset.Shortcut).ToString(),
@@ -216,15 +217,18 @@ static class SettingsStore
         {
             string[] parts = entry.Split(new[] { '@' }, 3);
             string[] size = parts[0].Split('x');
-            int width, height;
-            if (size.Length != 2 || !int.TryParse(size[0], out width) || !int.TryParse(size[1], out height) || width < 0 || height < 0) return false;
+            int width, height, scale = 0;
+            if (size.Length < 2 || size.Length > 3 || !int.TryParse(size[0], out width) || !int.TryParse(size[1], out height) || width < 0 || height < 0) return false;
+            if (size.Length == 3 && (!int.TryParse(size[2], out scale) || !DisplayPreset.ScalePercents.Contains(scale))) return false;
             if (parts.Length == 1)
             {
                 if (preset.Layout == PresetLayout.Only) preset.SetResolution(preset.OnlyMonitorId, preset.OnlyMonitorName, new Size(width, height));
                 continue;
             }
-            if (parts.Length != 3 || parts[1].Length == 0 || width == 0 || height == 0) return false;
-            preset.SetResolution(parts[1], parts[2].Length == 0 ? null : parts[2], new Size(width, height));
+            if (parts.Length != 3 || parts[1].Length == 0 || (width == 0) != (height == 0) || (width == 0 && scale == 0)) return false;
+            string monitorName = parts[2].Length == 0 ? null : parts[2];
+            preset.SetResolution(parts[1], monitorName, new Size(width, height));
+            preset.SetScale(parts[1], monitorName, scale);
         }
         return true;
     }

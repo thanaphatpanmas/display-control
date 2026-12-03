@@ -28,6 +28,12 @@ class PresetsPage : StackPanel
         public override string ToString() { return Size.IsEmpty ? Loc.T("preset.keep") : FormatSize(Size); }
     }
 
+    class ScaleChoice
+    {
+        public int Percent;
+        public override string ToString() { return Percent == 0 ? Loc.T("preset.keep") : FormatScale(Percent); }
+    }
+
     readonly MonitorService service;
     readonly Func<Keys> lightsShortcut;
     readonly HashSet<DisplayPreset> expanded = new HashSet<DisplayPreset>();
@@ -121,7 +127,7 @@ class PresetsPage : StackPanel
         buttons.Size = buttons.PreferredSize;
 
         string description = isActive ? Loc.T("preset.inUse") + "  ·  " + DescribeArrangement(preset) : DescribeArrangement(preset);
-        var row = new SettingCard(isActive ? Glyphs.CheckMark : Glyphs.Layers, preset.Name, description, buttons) { Cursor = Cursors.Hand, GlyphColor = isActive ? Theme.Accent : Color.Empty };
+        var row = new SettingCard(isActive ? Glyphs.CheckMark : Glyphs.Layers, preset.Name, description, buttons) { Cursor = Theme.HandCursor, GlyphColor = isActive ? Theme.Accent : Color.Empty };
         row.Click += toggle;
         Controls.Add(row);
         if (!isOpen) return;
@@ -129,6 +135,7 @@ class PresetsPage : StackPanel
         var details = new DetailsTable();
         details.AddDetail("preset.displays", DescribeLayout(preset));
         details.AddDetail("preset.resolution", DescribeResolutions(preset));
+        details.AddDetail("preset.scale", DescribeScales(preset));
         details.AddDetail("light.title", DescribeLight(preset.Light));
         details.AddDetail("shortcut.title", ShortcutBox.Describe(preset.Shortcut));
         Controls.Add(details.Card);
@@ -189,25 +196,40 @@ class PresetsPage : StackPanel
         nameBox.TextChanged += delegate { nameCard.Description = null; };
         Controls.Add(nameCard);
 
-        Action showResolutions = null; // set once the resolution cards exist, below the Displays card
+        Action showResolutions = null; // set once the resolution and scale cards exist, below the Displays card
         Controls.Add(new SettingCard(Glyphs.Monitor, Loc.T("preset.displays"), Loc.T("preset.displaysHint"), CreateDisplaysBox(draft, delegate { showResolutions(); })));
+        List<KeyValuePair<string, string>> displays = DisplaysOf(draft);
         Label resolutionTitle = TextLabels.Section(Loc.T("preset.resolution"));
         Label duplicateNote = TextLabels.Note(Loc.T("preset.duplicateResolution"));
         Controls.Add(resolutionTitle);
         Controls.Add(duplicateNote);
-        Dictionary<string, SettingCard> resolutionCards = AddResolutionCards(draft);
+        Dictionary<string, SettingCard> resolutionCards = AddResolutionCards(draft, displays);
+        Label scaleTitle = TextLabels.Section(Loc.T("preset.scale"));
+        Label scaleNote = TextLabels.Note(Loc.T("preset.scaleHint"));
+        Controls.Add(scaleTitle);
+        Controls.Add(scaleNote);
+        Dictionary<string, SettingCard> scaleCards = AddScaleCards(draft, displays);
         showResolutions = delegate
         {
+            Func<string, bool> isSet = monitorId => draft.Layout == PresetLayout.Keep || draft.Layout == PresetLayout.Extend
+                || (draft.Layout == PresetLayout.Only && DisplayPreset.IsSameMonitor(monitorId, draft.OnlyMonitorId));
             bool anyShown = false;
             foreach (KeyValuePair<string, SettingCard> card in resolutionCards)
             {
-                bool shown = draft.Layout == PresetLayout.Keep || draft.Layout == PresetLayout.Extend
-                    || (draft.Layout == PresetLayout.Only && DisplayPreset.IsSameMonitor(card.Key, draft.OnlyMonitorId));
+                bool shown = isSet(card.Key);
                 card.Value.Visible = shown;
                 anyShown |= shown;
             }
             duplicateNote.Visible = draft.Layout == PresetLayout.Duplicate;
             resolutionTitle.Visible = anyShown || duplicateNote.Visible;
+            anyShown = false;
+            foreach (KeyValuePair<string, SettingCard> card in scaleCards)
+            {
+                bool shown = isSet(card.Key);
+                card.Value.Visible = shown;
+                anyShown |= shown;
+            }
+            scaleTitle.Visible = scaleNote.Visible = anyShown;
             PerformLayout();
         };
 
@@ -283,27 +305,32 @@ class PresetsPage : StackPanel
         return box;
     }
 
-    // One card per display: those that are on and report their resolutions, those the preset has a resolution for, and the
-    // display of an "only" preset.
-    // A display that is on offers its own resolutions, and a saved one it doesn't offer is dropped; a display that isn't on
-    // offers only its saved one. Choices stay in the draft while the arrangement changes; Save keeps those that apply.
-    Dictionary<string, SettingCard> AddResolutionCards(DisplayPreset draft)
+    // The displays a preset can set, by id and name: those that are on, those the preset has a resolution or scale for, and
+    // the display of an "only" preset.
+    List<KeyValuePair<string, string>> DisplaysOf(DisplayPreset draft)
     {
         var names = new List<KeyValuePair<string, string>>();
         foreach (MonitorInfo monitor in service.Monitors) names.Add(new KeyValuePair<string, string>(monitor.Id, monitor.Name));
         foreach (PresetResolution saved in draft.Resolutions) names.Add(new KeyValuePair<string, string>(saved.MonitorId, saved.MonitorName));
         if (draft.Layout == PresetLayout.Only) names.Add(new KeyValuePair<string, string>(draft.OnlyMonitorId, draft.OnlyMonitorName));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return names.Where(n => n.Key != null && seen.Add(n.Key)).Select(n => new KeyValuePair<string, string>(n.Key, n.Value ?? n.Key)).ToList();
+    }
 
+    // One card per display. A display that is on offers its own resolutions, and a saved one it doesn't offer is dropped; a
+    // display that isn't on offers only its saved one. Choices stay in the draft while the arrangement changes; Save keeps
+    // those that apply.
+    Dictionary<string, SettingCard> AddResolutionCards(DisplayPreset draft, List<KeyValuePair<string, string>> displays)
+    {
         var cards = new Dictionary<string, SettingCard>(StringComparer.OrdinalIgnoreCase);
-        foreach (KeyValuePair<string, string> display in names)
+        foreach (KeyValuePair<string, string> display in displays)
         {
             string monitorId = display.Key;
-            if (monitorId == null || cards.ContainsKey(monitorId)) continue;
-            string monitorName = display.Value ?? monitorId;
+            string monitorName = display.Value;
             MonitorInfo monitor = service.Monitors.FirstOrDefault(m => DisplayPreset.IsSameMonitor(m.Id, monitorId));
             PresetResolution saved = draft.ResolutionOf(monitorId);
-            if (monitor != null && (monitor.Resolutions == null || monitor.Resolutions.Count == 0) && saved == null) continue; // nothing to choose
-            Size savedSize = saved == null ? Size.Empty : new Size(saved.Width, saved.Height);
+            if (monitor != null && (monitor.Resolutions == null || monitor.Resolutions.Count == 0) && (saved == null || !saved.HasSize)) continue; // nothing to choose
+            Size savedSize = saved == null || !saved.HasSize ? Size.Empty : new Size(saved.Width, saved.Height);
             var sizes = new List<Size> { Size.Empty };
             if (monitor != null && monitor.Resolutions != null) sizes.AddRange(monitor.Resolutions);
             if (!sizes.Contains(savedSize))
@@ -317,6 +344,30 @@ class PresetsPage : StackPanel
             box.SelectedIndex = Math.Max(0, sizes.IndexOf(savedSize));
             box.SelectedIndexChanged += delegate { draft.SetResolution(monitorId, monitorName, ((ResolutionChoice)box.SelectedItem).Size); };
             var card = new SettingCard(Glyphs.Monitor, monitorName, monitor == null ? Loc.T("preset.notOn") : null, box);
+            Controls.Add(card);
+            cards.Add(monitorId, card);
+        }
+        return cards;
+    }
+
+    // One card per display, offering every scale Windows has; which of them a display takes depends on its resolution, and
+    // Windows refuses the others when the preset is applied.
+    Dictionary<string, SettingCard> AddScaleCards(DisplayPreset draft, List<KeyValuePair<string, string>> displays)
+    {
+        var cards = new Dictionary<string, SettingCard>(StringComparer.OrdinalIgnoreCase);
+        var percents = new List<int> { 0 };
+        percents.AddRange(DisplayPreset.ScalePercents);
+        foreach (KeyValuePair<string, string> display in displays)
+        {
+            string monitorId = display.Key;
+            string monitorName = display.Value;
+            MonitorInfo monitor = service.Monitors.FirstOrDefault(m => DisplayPreset.IsSameMonitor(m.Id, monitorId));
+            PresetResolution saved = draft.ResolutionOf(monitorId);
+            var box = new ThemedComboBox { Width = DisplayScale.Scale(NarrowEditor), AccessibleName = string.Format(Loc.T("preset.scaleOf"), monitorName) };
+            box.Items.AddRange(percents.Select(percent => (object)new ScaleChoice { Percent = percent }).ToArray());
+            box.SelectedIndex = Math.Max(0, percents.IndexOf(saved == null ? 0 : saved.ScalePercent));
+            box.SelectedIndexChanged += delegate { draft.SetScale(monitorId, monitorName, ((ScaleChoice)box.SelectedItem).Percent); };
+            var card = new SettingCard(Glyphs.Monitor, monitorName, monitor == null ? Loc.T("preset.notOn") : string.Format(Loc.T("preset.scaleNow"), FormatScale(monitor.ScalePercent)), box);
             Controls.Add(card);
             cards.Add(monitorId, card);
         }
@@ -338,7 +389,11 @@ class PresetsPage : StackPanel
         var parts = new List<string>();
         if (preset.Layout != PresetLayout.Keep) parts.Add(DescribeLayout(preset));
         List<PresetResolution> resolutions = preset.ResolutionsToApply();
-        if (resolutions.Count == 1) parts.Add(DescribeResolutions(preset));
+        if (resolutions.Count == 1)
+        {
+            if (resolutions[0].HasSize) parts.Add(DescribeResolutions(preset));
+            if (resolutions[0].ScalePercent > 0) parts.Add(DescribeScales(preset));
+        }
         else if (resolutions.Count > 1) parts.Add(string.Format(Loc.T("preset.resolutionCount"), resolutions.Count));
         if (preset.Light != PresetLight.Keep) parts.Add(Loc.T(preset.Light == PresetLight.Off ? "preset.lightOff" : "preset.lightOn"));
         return parts.Count == 0 ? Loc.T("preset.changesNothing") : string.Join("  ·  ", parts.ToArray());
@@ -358,10 +413,21 @@ class PresetsPage : StackPanel
     // "1920 × 1080" for an "only" preset; otherwise each display by name: "LG ULTRAFINE 2560 × 1440  ·  ARZOPA 1920 × 1080".
     static string DescribeResolutions(DisplayPreset preset)
     {
-        List<PresetResolution> resolutions = preset.ResolutionsToApply();
-        if (resolutions.Count == 0) return Loc.T("preset.keep");
-        return string.Join("  ·  ", resolutions.Select(r =>
-            (preset.Layout == PresetLayout.Only ? string.Empty : (r.MonitorName ?? r.MonitorId) + " ") + FormatSize(new Size(r.Width, r.Height))).ToArray());
+        return DescribeEach(preset, r => r.HasSize ? FormatSize(new Size(r.Width, r.Height)) : null);
+    }
+
+    // "300%" for an "only" preset; otherwise each display by name, as the resolutions.
+    static string DescribeScales(DisplayPreset preset)
+    {
+        return DescribeEach(preset, r => r.ScalePercent > 0 ? FormatScale(r.ScalePercent) : null);
+    }
+
+    // valueOf gives null for a display whose value is left as is.
+    static string DescribeEach(DisplayPreset preset, Func<PresetResolution, string> valueOf)
+    {
+        string[] parts = preset.ResolutionsToApply().Where(r => valueOf(r) != null)
+            .Select(r => (preset.Layout == PresetLayout.Only ? string.Empty : (r.MonitorName ?? r.MonitorId) + " ") + valueOf(r)).ToArray();
+        return parts.Length == 0 ? Loc.T("preset.keep") : string.Join("  ·  ", parts);
     }
 
     static string DescribeLight(PresetLight light)
@@ -372,6 +438,11 @@ class PresetsPage : StackPanel
     static string FormatSize(Size size)
     {
         return size.Width + " × " + size.Height;
+    }
+
+    static string FormatScale(int percent)
+    {
+        return percent + "%";
     }
 
     protected override void Dispose(bool disposing)

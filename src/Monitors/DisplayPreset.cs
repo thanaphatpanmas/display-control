@@ -20,13 +20,20 @@ enum PresetLight
     On
 }
 
-// The resolution a preset gives one display. The name is shown while the display isn't on.
+// The resolution and scale a preset gives one display; either may be left as is (0). The name is shown while the display
+// isn't on.
 class PresetResolution
 {
     public string MonitorId { get; set; }
     public string MonitorName { get; set; }
     public int Width { get; set; }
     public int Height { get; set; }
+    public int ScalePercent { get; set; }
+
+    public bool HasSize
+    {
+        get { return Width > 0 && Height > 0; }
+    }
 
     public PresetResolution Clone()
     {
@@ -40,6 +47,8 @@ class DisplayPreset
     // Each preset is a button in the tray panel and may hold a system-wide shortcut, so the list stays short.
     public const int MaximumCount = 8;
     public const int MaximumNameLength = 40;
+    // The scales Windows offers in Settings → Display, in its order; which of them a display takes depends on its resolution.
+    public static readonly int[] ScalePercents = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
 
     public DisplayPreset()
     {
@@ -51,13 +60,13 @@ class DisplayPreset
     // The display left on with PresetLayout.Only: its MonitorInfo.Id, and its name for when it isn't connected.
     public string OnlyMonitorId { get; set; }
     public string OnlyMonitorName { get; set; }
-    // At most one per display; a display without one keeps the resolution Windows chooses.
+    // At most one per display; a display without one keeps its resolution and scale.
     public List<PresetResolution> Resolutions { get; set; }
     public PresetLight Light { get; set; }
     // Applies the preset from anywhere; Keys.None for no shortcut.
     public Keys Shortcut { get; set; }
 
-    // Duplicate leaves the shared resolution to Windows; Only sets just the display left on.
+    // Duplicate leaves the shared resolution and scale to Windows; Only sets just the display left on.
     public List<PresetResolution> ResolutionsToApply()
     {
         if (Layout == PresetLayout.Duplicate) return new List<PresetResolution>();
@@ -71,8 +80,8 @@ class DisplayPreset
     }
 
     // Whether the displays that are on look as this preset leaves them: the arrangement (mirrored displays share their
-    // bounds), each resolution of a display that is on, and the lights of the displays with brightness. A preset that
-    // changes nothing is never in use.
+    // bounds), each resolution and scale of a display that is on, and the lights of the displays with brightness. A preset
+    // that changes nothing is never in use.
     public bool IsInUse(IList<MonitorInfo> monitors, Func<string, bool> isLightOn)
     {
         if (monitors.Count == 0 || (Layout == PresetLayout.Keep && !ChangesResolution && Light == PresetLight.Keep)) return false;
@@ -83,7 +92,9 @@ class DisplayPreset
         foreach (PresetResolution resolution in ResolutionsToApply())
         {
             MonitorInfo monitor = monitors.FirstOrDefault(m => IsSameMonitor(m.Id, resolution.MonitorId));
-            if (monitor != null && !HasSize(monitor, resolution.Width, resolution.Height)) return false;
+            if (monitor == null) continue;
+            if (resolution.HasSize && !HasSize(monitor, resolution.Width, resolution.Height)) return false;
+            if (resolution.ScalePercent > 0 && monitor.ScalePercent != resolution.ScalePercent) return false;
         }
         return Light == PresetLight.Keep || monitors.Where(m => m.Brightness != null).All(m => isLightOn(m.Id) == (Light == PresetLight.On));
     }
@@ -100,12 +111,27 @@ class DisplayPreset
         return Resolutions.FirstOrDefault(r => IsSameMonitor(r.MonitorId, monitorId));
     }
 
-    // Replaces the display's resolution; an empty size removes it.
+    // Replaces the display's resolution and keeps its scale; an empty size leaves the resolution as is.
     public void SetResolution(string monitorId, string monitorName, Size size)
     {
+        PresetResolution old = ResolutionOf(monitorId);
+        SetDisplay(monitorId, monitorName, size, old == null ? 0 : old.ScalePercent);
+    }
+
+    // Replaces the display's scale and keeps its resolution; 0 leaves the scale as is.
+    public void SetScale(string monitorId, string monitorName, int scalePercent)
+    {
+        PresetResolution old = ResolutionOf(monitorId);
+        SetDisplay(monitorId, monitorName, old == null || !old.HasSize ? Size.Empty : new Size(old.Width, old.Height), scalePercent);
+    }
+
+    // A display left entirely as it is has no entry.
+    void SetDisplay(string monitorId, string monitorName, Size size, int scalePercent)
+    {
         Resolutions.RemoveAll(r => IsSameMonitor(r.MonitorId, monitorId));
-        if (size.Width > 0 && size.Height > 0)
-            Resolutions.Add(new PresetResolution { MonitorId = monitorId, MonitorName = monitorName, Width = size.Width, Height = size.Height });
+        bool hasSize = size.Width > 0 && size.Height > 0;
+        if (hasSize || scalePercent > 0)
+            Resolutions.Add(new PresetResolution { MonitorId = monitorId, MonitorName = monitorName, Width = hasSize ? size.Width : 0, Height = hasSize ? size.Height : 0, ScalePercent = scalePercent });
     }
 
     public DisplayPreset Clone()

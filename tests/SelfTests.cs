@@ -269,9 +269,12 @@ static class SelfTests
             settings.Presets.Add(new DisplayPreset { Name = "ที่บ้าน", Layout = PresetLayout.Extend, Light = PresetLight.On });
             settings.Presets.Add(new DisplayPreset { Name = "Desk", Layout = PresetLayout.Extend, Resolutions =
                 { new PresetResolution { MonitorId = realId, MonitorName = "LG;27", Width = 2560, Height = 1440 }, new PresetResolution { MonitorId = "OTHER\\1", MonitorName = "TV @ home", Width = 1280, Height = 720 } } });
+            settings.Presets.Add(new DisplayPreset { Name = "Big", Layout = PresetLayout.Extend, Resolutions =
+                { new PresetResolution { MonitorId = realId, MonitorName = "LG", Width = 3840, Height = 2160, ScalePercent = 150 }, new PresetResolution { MonitorId = "OTHER\\1", MonitorName = "TV", ScalePercent = 300 } } });
             SettingsStore.Save(settings, path);
+            string savedText = File.ReadAllText(path);
             List<DisplayPreset> presets = SettingsStore.Load(path).Presets;
-            Check(presets.Count == 3 && presets[0].Name == "Remote | Mac" && presets[0].Layout == PresetLayout.Only && presets[0].OnlyMonitorId == realId && presets[0].OnlyMonitorName == "LGULTRAFINE"
+            Check(presets.Count == 4 && presets[0].Name == "Remote | Mac" && presets[0].Layout == PresetLayout.Only && presets[0].OnlyMonitorId == realId && presets[0].OnlyMonitorName == "LGULTRAFINE"
                 && presets[0].Resolutions.Count == 1 && presets[0].Resolutions[0].Width == 1920 && presets[0].Resolutions[0].Height == 1080 && presets[0].ChangesResolution && presets[0].Light == PresetLight.Off && presets[0].Shortcut == (Keys.Control | Keys.Alt | Keys.R),
                 "round-trips a preset in order, with a '|' in its name (dropped from the display's name)");
             Check(presets[1].Name == "ที่บ้าน" && presets[1].Layout == PresetLayout.Extend && presets[1].Light == PresetLight.On && presets[1].Shortcut == Keys.None && presets[1].OnlyMonitorId == null && !presets[1].ChangesResolution,
@@ -279,6 +282,9 @@ static class SelfTests
             Check(presets[2].Resolutions.Count == 2 && presets[2].ResolutionOf(realId).Width == 2560 && presets[2].ResolutionOf(realId).MonitorName == "LG27"
                 && presets[2].ResolutionOf("OTHER\\1").Height == 720 && presets[2].ResolutionOf("OTHER\\1").MonitorName == "TV @ home" && presets[2].ResolutionsToApply().Count == 2,
                 "round-trips a resolution per display (a ';' is dropped from the display's name)");
+            Check(presets[3].ResolutionOf(realId).Width == 3840 && presets[3].ResolutionOf(realId).ScalePercent == 150 && !presets[3].ResolutionOf("OTHER\\1").HasSize
+                && presets[3].ResolutionOf("OTHER\\1").ScalePercent == 300 && presets[2].ResolutionOf(realId).ScalePercent == 0, "round-trips a scale per display, with or without a resolution");
+            Check(savedText.Contains("2560x1440@") && savedText.Contains("3840x2160x150@") && savedText.Contains("0x0x300@"), "writes the scale only when there is one, so presets without one stay as 1.6.0 reads them");
             File.WriteAllLines(path, new[] { "Preset=Only|Off|1366x768|0|TV\\1|TV|Old", "Preset=Only|Off|0x0|0|TV\\1|TV|Old" });
             presets = SettingsStore.Load(path).Presets;
             Check(presets.Count == 2 && presets[0].ResolutionOf("TV\\1").Width == 1366 && presets[0].ResolutionOf("TV\\1").MonitorName == "TV" && !presets[1].ChangesResolution,
@@ -293,6 +299,16 @@ static class SelfTests
             mixedCopy.SetResolution("B", "B", Size.Empty);
             mixedCopy.Resolutions[0].Width = 1;
             Check(mixed.Resolutions.Count == 2 && mixed.Resolutions[0].Width == 800 && mixedCopy.Resolutions.Count == 1, "a copy has its own resolutions");
+            var scaled = new DisplayPreset();
+            scaled.SetScale("A", "A", 300);
+            Check(scaled.ResolutionOf("a").ScalePercent == 300 && !scaled.ResolutionOf("a").HasSize && scaled.ChangesResolution, "a scale alone is something to set");
+            scaled.SetResolution("A", "A", new Size(3840, 2160));
+            scaled.SetScale("A", "A", 250);
+            Check(scaled.Resolutions.Count == 1 && scaled.ResolutionOf("A").Width == 3840 && scaled.ResolutionOf("A").ScalePercent == 250, "setting the resolution keeps the scale, and the other way round");
+            scaled.SetResolution("A", "A", Size.Empty);
+            Check(scaled.ResolutionOf("A").ScalePercent == 250, "leaving the resolution as is keeps the scale");
+            scaled.SetScale("A", "A", 0);
+            Check(scaled.Resolutions.Count == 0 && !scaled.ChangesResolution, "a display left entirely as it is has no entry");
 
             // Which preset is in use, from the displays that are on.
             var big = new MonitorInfo { Id = "A", Bounds = new Rectangle(0, 0, 3840, 2160), Brightness = new FeatureRange(50, 100) };
@@ -309,6 +325,9 @@ static class SelfTests
             var oneOnItsSide = new MonitorInfo { Id = "A", Bounds = new Rectangle(0, 0, 1080, 1920), RotationDegrees = 90, Brightness = big.Brightness };
             Check(only.IsInUse(new[] { oneAtHd }, allOff) && only.IsInUse(new[] { oneOnItsSide }, allOff) && !only.IsInUse(new[] { big }, allOff) && !only.IsInUse(new[] { oneAtHd }, allOn)
                 && !only.IsInUse(new[] { oneAtHd, small }, allOff), "\"only\" needs that display alone, at its resolution (either way round) and with its light");
+            var atScale = new DisplayPreset { Layout = PresetLayout.Only, OnlyMonitorId = "A", Resolutions = { new PresetResolution { MonitorId = "A", ScalePercent = 300 } } };
+            Check(atScale.IsInUse(new[] { new MonitorInfo { Id = "A", Bounds = big.Bounds, ScalePercent = 300 } }, allOn) && !atScale.IsInUse(new[] { new MonitorInfo { Id = "A", Bounds = big.Bounds, ScalePercent = 150 } }, allOn),
+                "a preset with a scale is in use only at that scale, at any resolution when it leaves the resolution");
             Check(!new DisplayPreset().IsInUse(new[] { big }, allOn) && new DisplayPreset { Light = PresetLight.On }.IsInUse(new[] { big, small }, allOn),
                 "a preset that changes nothing is never in use; a lights-only one is when the lights match");
             File.WriteAllLines(path, Enumerable.Range(1, DisplayPreset.MaximumCount + 2).Select(n => "Preset=Keep|Off|0x0|0|||P" + n).ToArray());
@@ -317,14 +336,15 @@ static class SelfTests
             File.WriteAllLines(path, new[] { "PeakNits.X=abc", "PeakNits.Y=-5", "PeakNits.=300", "Sync.Brightness=True", "SyncPoint.Brightness=A:1", "SyncPoint.Brightness=A:1|B:x", "SyncPoint.Contrast=A:-3|B:4",
                 "Lock.A=Gamma,7", "Lock.=Brightness", "Overview=,Gamma", "LightOff.A=-1", "LightsShortcut=65",
                 "Preset=Only|Off|0x0|0||X|No display", "Preset=Sideways|Off|0x0|0|||A", "Preset=1|Off|0x0|0|||A", "Preset=Keep|Dim|0x0|0|||A", "Preset=Keep|Off|wide|0|||A",
-                "Preset=Keep|Off|-1x5|0|||A", "Preset=Extend|Off|800x600@@X|0|||A", "Preset=Extend|Off|0x0@X@X|0|||A", "Preset=Extend|Off|800x600@X@X;axb@Y@Y|0|||A", "Preset=Keep|Off|0x0|65|||A", "Preset=Keep|Off|0x0|0|||  ", "Preset=Keep|Off|0x0|0|||" + new string('a', DisplayPreset.MaximumNameLength + 1), "Preset=Keep|Off" });
+                "Preset=Keep|Off|-1x5|0|||A", "Preset=Extend|Off|800x600@@X|0|||A", "Preset=Extend|Off|0x0@X@X|0|||A", "Preset=Extend|Off|800x600@X@X;axb@Y@Y|0|||A",
+                "Preset=Extend|Off|0x0x123@X@X|0|||A", "Preset=Extend|Off|800x0x300@X@X|0|||A", "Preset=Extend|Off|800x600x@X@X|0|||A", "Preset=Extend|Off|800x600x150x2@X@X|0|||A", "Preset=Keep|Off|0x0|65|||A", "Preset=Keep|Off|0x0|0|||  ", "Preset=Keep|Off|0x0|0|||" + new string('a', DisplayPreset.MaximumNameLength + 1), "Preset=Keep|Off" });
             AppSettings broken = SettingsStore.Load(path);
             Check(broken.Sync.Points.Count == 0, "drops points with one monitor or bad or negative levels");
             Check(!broken.Sync.IsEnabled, "sync stays off when none of its points could be read");
             Check(!broken.Luminance.PeakOverrides.Any(), "ignores peak values that are not positive numbers or have no monitor");
             Check(!broken.Locks.Entries.Any() && broken.OverviewFeatures.SetEquals(new[] { MonitorFeature.Brightness }), "ignores unknown features in locks and the Overview, which never ends up empty");
             Check(broken.LightsOff.Count == 0 && broken.LightsShortcut == AppSettings.DefaultLightsShortcut, "ignores a negative level to restore and a shortcut without Ctrl or Alt");
-            Check(broken.Presets.Count == 0, "drops presets with an unknown arrangement or light, a bad size or shortcut, no or too long a name, missing fields, or \"only\" without a display");
+            Check(broken.Presets.Count == 0, "drops presets with an unknown arrangement or light, a bad size, scale or shortcut, no or too long a name, missing fields, or \"only\" without a display");
 
             File.WriteAllLines(path, new[] { "Sync.Contrast=True", "SyncPoint.Contrast=A:3|B:4", "SyncPoint.RedGain=A:3|B:4", "SyncPoint.Brightness=A:5|B:6", "LightsShortcut=0" });
             AppSettings older = SettingsStore.Load(path);
@@ -340,7 +360,7 @@ static class SelfTests
             copy.Presets[0].Name = "changed";
             copy.Presets.RemoveAt(1);
             Check(settings.Language == "th" && settings.Sync.IsEnabled && settings.Locks.IsLocked(realId, MonitorFeature.Brightness) && settings.OverviewFeatures.Count == 2 && settings.LightsOff.Count == 1
-                && settings.Presets.Count == 3 && settings.Presets[0].Name == "Remote | Mac", "Clone is independent, including sync, locks, the Overview, lights and presets");
+                && settings.Presets.Count == 4 && settings.Presets[0].Name == "Remote | Mac", "Clone is independent, including sync, locks, the Overview, lights and presets");
             Check(StartupRegistration.CommandLine.EndsWith(" " + AppInfo.BackgroundArgument), "the Run value starts the app in the background");
         }
         finally
@@ -608,6 +628,8 @@ static class SelfTests
             List<MonitorInfo> named = service.Monitors.Where(m => !m.Id.Contains("#")).ToList(); // ids made from a Windows device name
             Check(named.All(m => connected.Contains(m.Id)), "the display configuration names every display by the same id as the monitor list");
             Check(service.Monitors.All(m => m.Resolutions != null && m.Resolutions.Count > 0 && m.Resolutions.Distinct().Count() == m.Resolutions.Count), "each display lists its resolutions, without repeats");
+            Console.WriteLine("       Scale from the display configuration: {0}", string.Join(", ", named.Select(m => m.Name + " " + DisplayLayout.ReadScalePercent(m.Id) + "%").ToArray()));
+            Check(named.All(m => DisplayLayout.ReadScalePercent(m.Id) == m.ScalePercent), "the scale steps of the display configuration give the scale each display has");
         }
     }
 
@@ -627,6 +649,9 @@ static class SelfTests
         {
             DisplayScale.UseDpi((uint)Math.Round(original * 96));
         }
+        using (var button = new ThemedButton())
+            Check(Theme.HandCursor.Handle == NativeMethods.LoadCursor(IntPtr.Zero, (IntPtr)NativeMethods.IdcHand) && Theme.HandCursor.Handle != Cursors.Hand.Handle && button.Cursor == Theme.HandCursor,
+                "controls point with Windows' own hand, which follows the display scale, not WinForms' 32 px one");
     }
 
     static void TestRenderedForms()
@@ -644,7 +669,7 @@ static class SelfTests
             service.LightsOff = host.Settings.LightsOff;
             service.Presets = host.Settings.Presets;
             service.Presets.Add(new DisplayPreset { Name = "Remote", Layout = PresetLayout.Only, OnlyMonitorId = "SAMPLE\\1", OnlyMonitorName = "Studio Display 27", Light = PresetLight.Off, Shortcut = Keys.Control | Keys.Alt | Keys.R,
-                Resolutions = { new PresetResolution { MonitorId = "SAMPLE\\1", MonitorName = "Studio Display 27", Width = 1920, Height = 1080 } } });
+                Resolutions = { new PresetResolution { MonitorId = "SAMPLE\\1", MonitorName = "Studio Display 27", Width = 1920, Height = 1080, ScalePercent = 300 } } });
             service.Presets.Add(new DisplayPreset { Name = "Home", Layout = PresetLayout.Extend, Light = PresetLight.On });
             SetMonitors(service, sample);
             foreach (bool isDark in new[] { false, true })
@@ -885,7 +910,7 @@ static class SelfTests
         Check(true, "forms rendered to " + OutputFolder);
     }
 
-    // The page's own rules, on the two presets of TestRenderedForms ("Remote": only display 1 at 1920 × 1080, Ctrl+Alt+R;
+    // The page's own rules, on the two presets of TestRenderedForms ("Remote": only display 1 at 1920 × 1080 and 300%, Ctrl+Alt+R;
     // "Home": extend, light on).
     static void TestPresetsPage(MonitorService service, TestHost host)
     {
@@ -923,14 +948,14 @@ static class SelfTests
             Check(service.Presets[0] == remote && service.Presets[1] == home, "and moving it down puts it back");
 
             ClickAndWait(page, Loc.T("preset.showDetails"));
-            Check(FindAll<TextBox>(page).Any(t => t.Text == "1920 × 1080") && FindAll<ThemedButton>(page).Count(b => b.AccessibleName == Loc.T("preset.hideDetails")) == 1,
-                "the chevron opens one preset's details");
+            Check(FindAll<TextBox>(page).Any(t => t.Text == "1920 × 1080") && FindAll<TextBox>(page).Any(t => t.Text == "300%") && FindAll<ThemedButton>(page).Count(b => b.AccessibleName == Loc.T("preset.hideDetails")) == 1,
+                "the chevron opens one preset's details, with its resolution and scale");
             ClickAndWait(page, Loc.T("preset.hideDetails"));
             Check(FindAll<CardPanel>(page).Count == 0, "and closes them again");
 
             // Edit: nothing changes until Save; a clash or an empty name keeps the editor open.
             ChooseFromMenu(page, home, Loc.T("preset.edit"));
-            Check(page.IsEditing && FindAll<ThemedComboBox>(page).Count == 4, "Edit opens the editor, with a resolution per display");
+            Check(page.IsEditing && FindAll<ThemedComboBox>(page).Count == 7, "Edit opens the editor, with a resolution per display that offers some and a scale per display");
             TextBox nameBox = FindAll<TextBox>(page).First(t => !(t is ShortcutBox));
             ShortcutBox shortcut = FindAll<ShortcutBox>(page).Single();
             nameBox.Text = "At home";
@@ -991,6 +1016,24 @@ static class SelfTests
             remote.OnlyMonitorId = "SAMPLE\\1";
             remote.OnlyMonitorName = "Studio Display 27";
             remote.Resolutions.Clear();
+            remote.SetResolution("SAMPLE\\1", "Studio Display 27", new Size(1920, 1080));
+
+            // Scale: every scale Windows has, for the displays the arrangement sets.
+            ChooseFromMenu(page, remote, Loc.T("preset.edit"));
+            ThemedComboBox studioScale = FindBox(page, string.Format(Loc.T("preset.scaleOf"), "Studio Display 27")), portableScale = FindBox(page, string.Format(Loc.T("preset.scaleOf"), "Portable 15.6"));
+            Check(studioScale.Items.Count == DisplayPreset.ScalePercents.Length + 1 && studioScale.SelectedIndex == 0 && CardOf(studioScale).Description == string.Format(Loc.T("preset.scaleNow"), "150%"),
+                "each display offers every scale, starting with leave as is, and says its scale now");
+            Check(IsShown(CardOf(studioScale)) && !IsShown(CardOf(portableScale)), "\"only\" shows the scale of the display left on");
+            Check(new[] { "preset.resolution", "preset.scale", "preset.scaleHint" }.All(key => FindAll<Label>(page).Any(l => l.Text == Loc.T(key) && IsShown(l))),
+                "the resolutions and the scales each have their own title, and the scales a note");
+            FindBox(page, Loc.T("preset.displays")).SelectedIndex = 2;
+            Check(!IsShown(CardOf(studioScale)) && !FindAll<Label>(page).Any(l => l.Text == Loc.T("preset.scale") && IsShown(l)), "Duplicate shows no scale");
+            FindBox(page, Loc.T("preset.displays")).SelectedIndex = 3; // only Studio Display 27
+            studioScale.SelectedIndex = Array.IndexOf(DisplayPreset.ScalePercents, 300) + 1;
+            FindBox(page, studioName).SelectedIndex = 0;
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(remote.Resolutions.Count == 1 && !remote.ResolutionOf("SAMPLE\\1").HasSize && remote.ResolutionOf("SAMPLE\\1").ScalePercent == 300
+                && FindAll<SettingCard>(page).Any(c => c.Description != null && c.Description.Contains(string.Format(Loc.T("preset.only"), "Studio Display 27") + "  ·  300%")), "Save stores a scale without a resolution, and the row names it");
             remote.SetResolution("SAMPLE\\1", "Studio Display 27", new Size(1920, 1080));
 
             // Add: a new preset joins the list only when saved.

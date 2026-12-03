@@ -18,7 +18,7 @@ class ShortcutBox : TextBox
         ReadOnly = true;
         ShortcutsEnabled = false;
         TextAlign = HorizontalAlignment.Center;
-        Cursor = Cursors.Hand;
+        Cursor = Theme.HandCursor;
     }
 
     public Keys Shortcut

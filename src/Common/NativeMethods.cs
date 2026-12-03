@@ -114,6 +114,10 @@ static class NativeMethods
     public const uint DisplayConfigPathModeIndexInvalid = 0xFFFFFFFF;
     public const int DisplayConfigGetSourceName = 1;
     public const int DisplayConfigGetTargetName = 2;
+    // Undocumented: the scale of a source, as Settings → Display reads and sets it. Steps are counted from the scale Windows
+    // recommends for the display, in DisplayPreset.ScalePercents.
+    public const int DisplayConfigGetSourceDpiScale = -3;
+    public const int DisplayConfigSetSourceDpiScale = -4;
     public const int ErrorInsufficientBuffer = 122;
     public const int DmPixelsWidth = 0x80000;
     public const int DmPixelsHeight = 0x100000;
@@ -202,6 +206,22 @@ static class NativeMethods
         public string ViewGdiDeviceName;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DisplayConfigSourceDpiScaleGet
+    {
+        public DisplayConfigDeviceInfoHeader Header;
+        public int MinimumStep;
+        public int CurrentStep;
+        public int MaximumStep;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DisplayConfigSourceDpiScaleSet
+    {
+        public DisplayConfigDeviceInfoHeader Header;
+        public int Step;
+    }
+
     [DllImport("user32.dll")]
     public static extern int GetDisplayConfigBufferSizes(uint flags, out uint pathCount, out uint modeCount);
 
@@ -216,6 +236,12 @@ static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int DisplayConfigGetDeviceInfo(ref DisplayConfigSourceDeviceName request);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DisplayConfigSourceDpiScaleGet request);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigSetDeviceInfo(ref DisplayConfigSourceDpiScaleSet request);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int ChangeDisplaySettingsEx(string deviceName, ref DevMode devMode, IntPtr window, uint flags, IntPtr parameter);
@@ -267,6 +293,12 @@ static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr windowHandle, int attribute, ref int value, int size);
+
+    public const int IdcHand = 32649;
+
+    // A shared system cursor: it is never destroyed.
+    [DllImport("user32.dll")]
+    public static extern IntPtr LoadCursor(IntPtr instance, IntPtr cursorName);
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     public static extern int SetWindowTheme(IntPtr windowHandle, string subAppName, string subIdList);

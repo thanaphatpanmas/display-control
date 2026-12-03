@@ -25,7 +25,7 @@ class UnitSlider : Control
         TabStop = true;
         Height = DisplayScale.Scale(28);
         AccessibleRole = AccessibleRole.Slider;
-        Cursor = Cursors.Hand;
+        Cursor = Theme.HandCursor;
     }
 
     public int Maximum
