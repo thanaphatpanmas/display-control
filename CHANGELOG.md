@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
-## [Unreleased]
+## [1.5.1] - 2026-12-03
 
 - **Light off only sets brightness 0 again**: Display Control no longer switches displays off or puts a black cover over them. Some monitors dropped off Windows for a moment when they were switched back on, and the cover also blacked out what a remote-desktop session sees
 
