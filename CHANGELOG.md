@@ -2,6 +2,11 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.7.0] - 2026-12-03
+
+- **Presets set the scale too**: a preset can now set each display's scale (100% to 500%, as in Settings → Display), with or without its resolution. For remote access, "Remote" = only one display at 300%, light off. Windows offers the larger scales only at higher resolutions, and a display keeps its scale until something changes it, so give the preset you switch back with ("Home") a scale as well
+- The hand pointer over buttons, drop-downs and switches is now Windows' own, so it no longer shrinks on a display scaled above 100% or ignores the pointer size you chose
+
 ## [1.6.0] - 2026-12-03
 
 - **Presets**: save a set of display changes under a name and apply it in one click from the tray panel (whose buttons share its width and mark the preset in use), its own keyboard shortcut or the new Presets page, which lists them in the order you choose (the tray panel follows it; open a row for its details) and edits one at a time with Save and Cancel. A preset can switch the displays to Extend, Duplicate or only one display, set the resolution of each display, with Extend too (for example 3840 × 2160 → 1920 × 1080), and switch the light off or on. For remote access: "Remote" = only one display, 1920 × 1080, light off; "Home" = Extend, light on. Windows remembers each arrangement, so Extend brings back the positions and resolutions you had
