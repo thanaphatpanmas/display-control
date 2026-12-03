@@ -15,6 +15,7 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 - **One unit at a time**: arrow keys move a slider by 1 (the mouse wheel never does), `−`/`+` buttons step by 1, `Page Up`/`Page Down` by 10, or type the exact number
 - **Overview**: every display on one page with the sliders you pick (brightness by default; contrast and colour can be added); the tray panel shows the same ones
 - **Light on/off**: switch a display's light off (brightness 0) and back on to the brightness it had, per display or all at once with `Ctrl + Alt + L` (changeable in Settings). The tray icon's screen goes dark while a light is off
+- **Presets**: one click (in the tray panel, with a shortcut of its own, or on the Presets page) to switch to Extend, Duplicate or only one display, set each display's resolution and switch the light off or on. Handy for remote access: only one display at 1920 × 1080 with its light off, then back to Extend
 - **Locks**: lock a single slider, or every setting in a section, so it can't be changed by accident and sync leaves it alone
 - **Sync brightness**: match your monitors by eye at a few levels (say dark, middle, bright), save each as a match point, and from then on moving any monitor's brightness moves the others so they keep looking the same
 - **Estimated nits**: "≈ 118 nits" next to each brightness slider, from the peak brightness the monitor reports (HDR data in its EDID) or one you enter from its spec sheet. It is an estimate, not a measurement; **Start from estimates** on the Sync page turns it into match points you can then refine by eye
@@ -27,7 +28,7 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 | Where | How |
 | --- | --- |
 | Tray icon, left click | Opens or restores the main window |
-| Tray icon, right click | Panel with every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
+| Tray icon, right click | Panel with a button per preset, every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
 | `Ctrl + Alt + L` (anywhere) | Every light off, or back on if any is off. Change it under Settings → Keyboard shortcut |
 | App window | `F5` re-reads the monitors, for example after plugging one in or using its own buttons |
 
@@ -105,18 +106,19 @@ Display Control ใช้ปรับความสว่าง คอนทร
 - ปรับสี RGB (แดง เขียว น้ำเงิน) ของจอที่รองรับ เพื่อให้สีขาวทุกจอเป็นโทนเดียวกัน
 - **ภาพรวม**: ทุกจอในหน้าเดียว เลือกได้ว่าจะแสดงแถบอะไร (ค่าเริ่มต้นคือความสว่าง) แผงที่ถาดไอคอนแสดงตามนี้ด้วย
 - **ปิด/เปิดไฟหน้าจอ**: ปิดคือตั้งความสว่างเป็น 0 เปิดคือกลับไปที่ความสว่างเดิม ทำทีละจอ หรือทุกจอพร้อมกันด้วย `Ctrl + Alt + L` (เปลี่ยนได้ในหน้าตั้งค่า) ไอคอนที่ถาดจะเป็นจอมืดเมื่อมีจอที่ปิดไฟอยู่
+- **พรีเซ็ต**: คลิกเดียว (จากแผงที่ถาดไอคอน คีย์ลัดของพรีเซ็ตนั้น หรือหน้าพรีเซ็ต) เพื่อเปลี่ยนเป็น Extend, Duplicate หรือเปิดจอเดียว ตั้งความละเอียดของแต่ละจอ และปิด/เปิดไฟหน้าจอ เหมาะกับตอนต่อจากระยะไกล เช่น เปิดจอเดียวที่ 1920 × 1080 แล้วปิดไฟ จากนั้นกลับไปเป็น Extend
 - **ล็อก**: ล็อกทีละแถบ หรือทั้งหัวข้อ เพื่อกันปรับพลาด จอที่ล็อกความสว่างไว้จะไม่ขยับตามการซิงก์
 - ปรับทีละ 1 ระดับ ด้วยปุ่มลูกศร, ล้อเมาส์ หรือปุ่ม `−`/`+` กด `Page Up`/`Page Down` เพื่อปรับทีละ 10 หรือพิมพ์ตัวเลขที่ต้องการลงไปตรงๆ
 - **ความสว่างโดยประมาณ (nits)**: แสดง "≈ 118 nits" ข้างแถบความสว่าง คำนวณจากค่าสว่างสุดที่จอแจ้งมา (ข้อมูล HDR ใน EDID) หรือค่าจากสเปกที่ใส่เอง เป็นค่าประมาณ ไม่ได้วัดจริง ในหน้าซิงก์กด **เริ่มจากค่าประมาณ** เพื่อสร้างจุดจับคู่จากค่านี้ แล้วค่อยปรับละเอียดด้วยตา
 - **ภาพทดสอบ**: เปิดภาพเดียวกันเต็มจอบนทุกจอเพื่อเทียบด้วยตา (ขาว, เทากลาง, เทาเข้ม, ไล่ระดับเทา, เช็กคอนทราสต์) แต่ละจอมีแผงปรับความสว่าง/คอนทราสต์ของจอนั้นและปุ่มบันทึกจุดจับคู่ กด H ซ่อนแผง, 1–5 เปลี่ยนภาพ, Esc ปิด
 - **ซิงก์ความสว่าง**: จอแต่ละรุ่นสว่างขึ้นไม่เท่ากัน การซิงก์จึงไม่คัดลอกตัวเลข แต่ให้คุณปรับจอให้ดูเท่ากันด้วยตาที่ 2-3 ระดับ (มืด กลาง สว่าง) แล้วบันทึกเป็นจุดจับคู่ จากนั้นปรับความสว่างจอไหน จออื่นจะปรับไปยังระดับที่ดูเท่ากัน ทำตาม 3 ขั้นในหน้า **ซิงก์จอ** ซิงก์เฉพาะความสว่าง
-- คลิกซ้ายหรือขวาที่ไอคอนเพื่อเปิดแผงที่มีสวิตช์ไฟและแถบปรับของทุกจอ
+- คลิกซ้ายที่ไอคอนเพื่อเปิดหน้าต่างโปรแกรม คลิกขวาเพื่อเปิดแผงที่มีปุ่มพรีเซ็ต สวิตช์ไฟ และแถบปรับของทุกจอ
 - หน้าต่างโปรแกรมมีหน้าของแต่ละจอ (ความสว่าง, คอนทราสต์, สี, ความสว่างโดยประมาณ และรายละเอียด เช่น ความละเอียด, สเกล, อัตรารีเฟรช) หน้าซิงก์จอ และหน้าตั้งค่า
 - หน้าตาแบบ Windows 11 ใช้โหมดสว่าง/มืดและสีเน้น (accent color) ตามที่ตั้งไว้ใน Windows
 
 **วิธีติดตั้ง**
 
-- **ตัวติดตั้ง** (`DisplayControl-Setup-<version>.exe`): ติดตั้งเฉพาะผู้ใช้ปัจจุบัน ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ มีทางลัดใน Start menu และถอนการติดตั้งได้จาก Settings ของ Windows
+- **ตัวติดตั้ง** (`DisplayControl-Setup-<version>.exe`): ติดตั้งให้ผู้ใช้ทุกคนที่ `C:\Program Files\Display Control` (เลือกโฟลเดอร์อื่นได้ตอนติดตั้งครั้งแรก) จึงต้องใช้สิทธิ์ผู้ดูแลระบบ มีทางลัดใน Start menu และถอนการติดตั้งได้จาก Settings ของ Windows ถ้ามีเวอร์ชันเก่าที่ติดตั้งไว้ในโฟลเดอร์ผู้ใช้ (`%LOCALAPPDATA%\Programs`) จะถูกถอนออกให้ และ "เปิดพร้อม Windows" ยังคงตั้งค่าเดิม
 - **แบบพกพา** (`DisplayControl.exe`): ดาวน์โหลดแล้วเปิดใช้ได้เลย
 
 ถ้า Windows ขึ้นหน้าต่าง **"Windows protected your PC"** ให้กด **More info → Run anyway** ข้อความนี้ขึ้นเพราะโปรแกรมยังไม่ได้เซ็นรับรองโค้ด (code signing) ถ้าต้องการตรวจว่าไฟล์เป็นของแท้ ให้เทียบค่า SHA256 กับที่แสดงในหน้า Release

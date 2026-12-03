@@ -19,6 +19,8 @@ class MonitorService : IDisposable
         { MonitorFeature.BlueGain, 0x1A }
     };
     const int StopTimeoutMilliseconds = 2000;
+    // Displays that were just switched on or changed resolution may not answer DDC/CI at once.
+    const int SettleMilliseconds = 2000;
 
     class Control
     {
@@ -33,6 +35,8 @@ class MonitorService : IDisposable
     readonly LatestValueQueue<Tuple<string, MonitorFeature>> pendingWrites = new LatestValueQueue<Tuple<string, MonitorFeature>>();
     Thread worker;
     bool refreshRequested;
+    DisplayPreset pendingPreset;
+    DisplayPreset lastAppliedPreset;
     bool stopping;
 
     // Worker thread only.
@@ -112,6 +116,50 @@ class MonitorService : IDisposable
         List<MonitorInfo> monitors = Monitors.Where(m => m.Brightness != null).ToList();
         bool turnOn = monitors.All(m => !IsLightOn(m.Id));
         foreach (MonitorInfo monitor in monitors) SetLight(monitor.Id, turnOn);
+    }
+
+    // Named sets of display changes, shown in the tray panel and on the Presets page; null means none are offered.
+    public List<DisplayPreset> Presets { get; set; }
+
+    // Raised on the UI thread once a preset has been applied, with null or what Windows refused.
+    public event Action<DisplayPreset, string> PresetApplied;
+
+    // The displays and resolutions first, on the worker and followed by a refresh because the set of displays changes; then
+    // the lights of the displays that are on. The lights are set even when Windows refused the arrangement. A preset asked
+    // for while another one is waiting replaces it.
+    public void ApplyPreset(DisplayPreset preset)
+    {
+        lastAppliedPreset = preset;
+        if (preset.Layout == PresetLayout.Keep && !preset.ChangesResolution)
+        {
+            FinishPreset(preset, null);
+            return;
+        }
+        lock (gate)
+        {
+            pendingPreset = preset.Clone();
+            EnsureWorker();
+            Monitor.Pulse(gate);
+        }
+    }
+
+    // The preset the displays match now: the one applied last while it still matches (several can), otherwise the first
+    // that does; null when none does.
+    public DisplayPreset ActivePreset
+    {
+        get
+        {
+            if (Presets == null) return null;
+            List<DisplayPreset> matching = Presets.Where(p => p.IsInUse(Monitors, IsLightOn)).ToList();
+            return matching.Contains(lastAppliedPreset) ? lastAppliedPreset : matching.FirstOrDefault();
+        }
+    }
+
+    void FinishPreset(DisplayPreset preset, string error)
+    {
+        if (preset.Light != PresetLight.Keep)
+            foreach (MonitorInfo monitor in Monitors.Where(m => m.Brightness != null).ToList()) SetLight(monitor.Id, preset.Light == PresetLight.On);
+        if (PresetApplied != null) PresetApplied(preset, error);
     }
 
     public event Action SettingsChanged;
@@ -213,13 +261,21 @@ class MonitorService : IDisposable
         while (true)
         {
             bool refresh = false;
+            DisplayPreset preset = null;
             Tuple<string, MonitorFeature> key = null;
             int value = 0;
             lock (gate)
             {
-                while (!stopping && !refreshRequested && pendingWrites.Count == 0) Monitor.Wait(gate);
+                while (!stopping && !refreshRequested && pendingPreset == null && pendingWrites.Count == 0) Monitor.Wait(gate);
                 if (stopping) break;
-                if (refreshRequested)
+                if (pendingPreset != null)
+                {
+                    // The preset ends with a refresh of its own.
+                    preset = pendingPreset;
+                    pendingPreset = null;
+                    refreshRequested = false;
+                }
+                else if (refreshRequested)
                 {
                     refresh = true;
                     refreshRequested = false;
@@ -230,13 +286,30 @@ class MonitorService : IDisposable
                 }
             }
 
-            if (refresh) RunRefresh();
+            if (preset != null) RunPreset(preset);
+            else if (refresh) RunRefresh(null);
             else RunWrite(key.Item1, key.Item2, value);
         }
         ReleaseHandles();
     }
 
-    void RunRefresh()
+    void RunPreset(DisplayPreset preset)
+    {
+        string error = null;
+        try
+        {
+            DisplayLayout.Apply(preset);
+            Thread.Sleep(SettleMilliseconds);
+        }
+        catch (Exception failure)
+        {
+            error = failure.Message;
+        }
+        RunRefresh(delegate { FinishPreset(preset, error); });
+    }
+
+    // afterwards runs on the UI thread once the new monitors are in place (or reading them failed).
+    void RunRefresh(Action afterwards)
     {
         List<MonitorInfo> monitors;
         try
@@ -246,7 +319,11 @@ class MonitorService : IDisposable
         catch (Exception error)
         {
             // An unexpected Win32/WMI failure must not kill the worker; show what was found before.
-            Post(delegate { throw new InvalidOperationException("Reading monitors failed", error); });
+            Post(delegate
+            {
+                if (afterwards != null) afterwards();
+                throw new InvalidOperationException("Reading monitors failed", error);
+            });
             return;
         }
         Post(delegate
@@ -254,6 +331,7 @@ class MonitorService : IDisposable
             Monitors = monitors;
             HasLoaded = true;
             if (MonitorsChanged != null) MonitorsChanged();
+            if (afterwards != null) afterwards();
         });
     }
 
@@ -306,6 +384,7 @@ class MonitorService : IDisposable
             physicalHandles.AddRange(physical.Select(p => p.Handle));
             var mode = new NativeMethods.DevMode { Size = (short)Marshal.SizeOf(typeof(NativeMethods.DevMode)) };
             bool hasMode = NativeMethods.EnumDisplaySettings(info.DeviceName, NativeMethods.EnumCurrentSettings, ref mode);
+            List<Size> resolutions = DisplayLayout.ReadResolutions(info.DeviceName);
 
             // Mirrored outputs share one HMONITOR; devices and physical monitors come in the same order.
             int count = Math.Max(devices.Count, physical.Length);
@@ -325,7 +404,8 @@ class MonitorService : IDisposable
                     ScalePercent = ScalePercentOf(monitorHandle),
                     RefreshRate = hasMode ? mode.DisplayFrequency : 0,
                     RotationDegrees = hasMode ? mode.DisplayOrientation * 90 : 0,
-                    Edid = index < devices.Count ? EdidInfo.ReadFor(id) : null
+                    Edid = index < devices.Count ? EdidInfo.ReadFor(id) : null,
+                    Resolutions = resolutions
                 };
                 if (index < physical.Length) AttachDdcCi(monitor, physical[index].Handle);
                 if (monitor.Backend == MonitorBackend.None && wmi != null && wmi.Brightness.HasValue) AttachWmi(monitor, wmi);

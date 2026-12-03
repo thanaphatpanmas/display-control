@@ -99,6 +99,127 @@ static class NativeMethods
         public string Description;
     }
 
+    // Display configuration (wingdi.h): which outputs are on, and how. Structs follow the documented layouts.
+    public const uint QdcAllPaths = 0x1;
+    public const uint QdcOnlyActivePaths = 0x2;
+    public const uint SdcTopologyClone = 0x2;
+    public const uint SdcTopologyExtend = 0x4;
+    public const uint SdcTopologySupplied = 0x10;
+    public const uint SdcUseSuppliedDisplayConfig = 0x20;
+    public const uint SdcApply = 0x80;
+    public const uint SdcSaveToDatabase = 0x200;
+    public const uint SdcAllowChanges = 0x400;
+    public const uint SdcAllowPathOrderChanges = 0x2000;
+    public const uint DisplayConfigPathActive = 0x1;
+    public const uint DisplayConfigPathModeIndexInvalid = 0xFFFFFFFF;
+    public const int DisplayConfigGetSourceName = 1;
+    public const int DisplayConfigGetTargetName = 2;
+    public const int ErrorInsufficientBuffer = 122;
+    public const int DmPixelsWidth = 0x80000;
+    public const int DmPixelsHeight = 0x100000;
+    public const int DmDisplayFrequency = 0x400000;
+    public const uint CdsUpdateRegistry = 0x1;
+    public const int DisplayChangeSuccessful = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DisplayConfigPathSourceInfo
+    {
+        public Luid AdapterId;
+        public uint Id;
+        public uint ModeInfoIndex;
+        public uint StatusFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DisplayConfigPathTargetInfo
+    {
+        public Luid AdapterId;
+        public uint Id;
+        public uint ModeInfoIndex;
+        public int OutputTechnology;
+        public int Rotation;
+        public int Scaling;
+        public uint RefreshRateNumerator;
+        public uint RefreshRateDenominator;
+        public int ScanLineOrdering;
+        public int TargetAvailable; // BOOL
+        public uint StatusFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DisplayConfigPathInfo
+    {
+        public DisplayConfigPathSourceInfo SourceInfo;
+        public DisplayConfigPathTargetInfo TargetInfo;
+        public uint Flags;
+    }
+
+    // Only passed through; the mode union is not read, so the struct just keeps its 64-byte size.
+    [StructLayout(LayoutKind.Sequential, Size = 64)]
+    public struct DisplayConfigModeInfo
+    {
+        public int InfoType;
+        public uint Id;
+        public Luid AdapterId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DisplayConfigDeviceInfoHeader
+    {
+        public int Type;
+        public int Size;
+        public Luid AdapterId;
+        public uint Id;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DisplayConfigTargetDeviceName
+    {
+        public DisplayConfigDeviceInfoHeader Header;
+        public uint Flags;
+        public int OutputTechnology;
+        public ushort EdidManufactureId;
+        public ushort EdidProductCodeId;
+        public uint ConnectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string MonitorFriendlyDeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string MonitorDevicePath;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DisplayConfigSourceDeviceName
+    {
+        public DisplayConfigDeviceInfoHeader Header;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string ViewGdiDeviceName;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern int GetDisplayConfigBufferSizes(uint flags, out uint pathCount, out uint modeCount);
+
+    [DllImport("user32.dll")]
+    public static extern int QueryDisplayConfig(uint flags, ref uint pathCount, [Out] DisplayConfigPathInfo[] paths, ref uint modeCount, [Out] DisplayConfigModeInfo[] modes, IntPtr currentTopologyId);
+
+    [DllImport("user32.dll")]
+    public static extern int SetDisplayConfig(uint pathCount, [In] DisplayConfigPathInfo[] paths, uint modeCount, [In] DisplayConfigModeInfo[] modes, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DisplayConfigTargetDeviceName request);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DisplayConfigSourceDeviceName request);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ChangeDisplaySettingsEx(string deviceName, ref DevMode devMode, IntPtr window, uint flags, IntPtr parameter);
+
     [DllImport("user32.dll")]
     public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 

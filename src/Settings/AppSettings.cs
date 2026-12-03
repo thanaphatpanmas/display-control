@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -18,6 +19,8 @@ class AppSettings
     public Dictionary<string, int> LightsOff { get; set; }
     // Switches every display's light off or back on from anywhere; Keys.None for no shortcut.
     public Keys LightsShortcut { get; set; }
+    // In the order they are shown; at most DisplayPreset.MaximumCount.
+    public List<DisplayPreset> Presets { get; set; }
 
     public static readonly Keys DefaultLightsShortcut = Keys.Control | Keys.Alt | Keys.L;
 
@@ -31,7 +34,8 @@ class AppSettings
             Locks = new FeatureLocks(),
             OverviewFeatures = new HashSet<MonitorFeature> { MonitorFeature.Brightness },
             LightsOff = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
-            LightsShortcut = DefaultLightsShortcut
+            LightsShortcut = DefaultLightsShortcut,
+            Presets = new List<DisplayPreset>()
         };
     }
 
@@ -43,6 +47,7 @@ class AppSettings
         copy.Locks = Locks.Clone();
         copy.OverviewFeatures = new HashSet<MonitorFeature>(OverviewFeatures);
         copy.LightsOff = new Dictionary<string, int>(LightsOff, StringComparer.OrdinalIgnoreCase);
+        copy.Presets = Presets.Select(p => p.Clone()).ToList();
         return copy;
     }
 }
@@ -58,6 +63,8 @@ static class SettingsStore
     const string OverviewKey = "Overview";
     const string LightOffPrefix = "LightOff.";
     const string LightsShortcutKey = "LightsShortcut";
+    const string PresetKey = "Preset";
+    const int PresetFieldCount = 7;
 
     public static AppSettings Load()
     {
@@ -109,6 +116,8 @@ static class SettingsStore
         foreach (KeyValuePair<string, int> light in settings.LightsOff)
             lines.Add(LightOffPrefix + light.Key + "=" + light.Value);
         lines.Add(LightsShortcutKey + "=" + (int)settings.LightsShortcut);
+        foreach (DisplayPreset preset in settings.Presets)
+            lines.Add(PresetKey + "=" + FormatPreset(preset));
         File.WriteAllLines(filePath, lines.ToArray());
     }
 
@@ -138,6 +147,12 @@ static class SettingsStore
             if (int.TryParse(value, out number) && number >= 0) settings.LightsOff[key.Substring(LightOffPrefix.Length)] = number;
             return;
         }
+        if (key == PresetKey)
+        {
+            DisplayPreset preset = ParsePreset(value);
+            if (preset != null && settings.Presets.Count < DisplayPreset.MaximumCount) settings.Presets.Add(preset);
+            return;
+        }
         if (key == LightsShortcutKey)
         {
             if (int.TryParse(value, out number) && (number == 0 || ShortcutBox.IsValid((Keys)number))) settings.LightsShortcut = (Keys)number;
@@ -153,6 +168,65 @@ static class SettingsStore
             case "Language": if (value == "en" || value == "th") settings.Language = value; break;
             case "Theme": ThemeChoice theme; if (Enum.IsDefined(typeof(ThemeChoice), value) && Enum.TryParse(value, out theme)) settings.Theme = theme; break;
         }
+    }
+
+    // <layout>|<light>|<resolutions>|<shortcut>|<monitor id>|<monitor name>|<name>. The name comes last so it may hold
+    // '|'; a monitor name can't, so its '|' are dropped. Resolutions are <width>x<height>@<monitor id>@<monitor name>,
+    // joined by ';', whose monitor names lose their ';'.
+    static string FormatPreset(DisplayPreset preset)
+    {
+        string resolutions = string.Join(";", preset.Resolutions.Select(r =>
+            r.Width + "x" + r.Height + "@" + r.MonitorId + "@" + (r.MonitorName ?? string.Empty).Replace("|", string.Empty).Replace(";", string.Empty)).ToArray());
+        return string.Join("|", new[]
+        {
+            preset.Layout.ToString(), preset.Light.ToString(), resolutions, ((int)preset.Shortcut).ToString(),
+            preset.OnlyMonitorId ?? string.Empty, (preset.OnlyMonitorName ?? string.Empty).Replace("|", string.Empty), preset.Name
+        });
+    }
+
+    // Anything unreadable drops the whole preset; an "only" preset needs its display.
+    static DisplayPreset ParsePreset(string value)
+    {
+        string[] fields = value.Split(new[] { '|' }, PresetFieldCount);
+        if (fields.Length != PresetFieldCount) return null;
+        PresetLayout layout;
+        PresetLight light;
+        int shortcut;
+        string name = fields[6].Trim();
+        if (!Enum.IsDefined(typeof(PresetLayout), fields[0]) || !Enum.TryParse(fields[0], out layout)) return null;
+        if (!Enum.IsDefined(typeof(PresetLight), fields[1]) || !Enum.TryParse(fields[1], out light)) return null;
+        if (!int.TryParse(fields[3], out shortcut) || (shortcut != 0 && !ShortcutBox.IsValid((Keys)shortcut))) return null;
+        if (name.Length == 0 || name.Length > DisplayPreset.MaximumNameLength || (layout == PresetLayout.Only && fields[4].Length == 0)) return null;
+        var preset = new DisplayPreset
+        {
+            Name = name,
+            Layout = layout,
+            Light = light,
+            Shortcut = (Keys)shortcut,
+            OnlyMonitorId = fields[4].Length == 0 ? null : fields[4],
+            OnlyMonitorName = fields[5].Length == 0 ? null : fields[5]
+        };
+        return ParseResolutions(fields[2], preset) ? preset : null;
+    }
+
+    // Test builds wrote one <width>x<height> for the display of an "only" preset; it is read as that display's.
+    static bool ParseResolutions(string field, DisplayPreset preset)
+    {
+        foreach (string entry in field.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] parts = entry.Split(new[] { '@' }, 3);
+            string[] size = parts[0].Split('x');
+            int width, height;
+            if (size.Length != 2 || !int.TryParse(size[0], out width) || !int.TryParse(size[1], out height) || width < 0 || height < 0) return false;
+            if (parts.Length == 1)
+            {
+                if (preset.Layout == PresetLayout.Only) preset.SetResolution(preset.OnlyMonitorId, preset.OnlyMonitorName, new Size(width, height));
+                continue;
+            }
+            if (parts.Length != 3 || parts[1].Length == 0 || width == 0 || height == 0) return false;
+            preset.SetResolution(parts[1], parts[2].Length == 0 ? null : parts[2], new Size(width, height));
+        }
+        return true;
     }
 
     static string JoinFeatures(IEnumerable<MonitorFeature> features)

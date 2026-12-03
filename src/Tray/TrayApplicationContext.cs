@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -18,6 +19,8 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     readonly System.Drawing.Icon appIcon = TrayIcons.CreateAppIcon();
     readonly System.Drawing.Icon lightsOffIcon = TrayIcons.CreateAppIcon(true);
     readonly GlobalHotkey lightsHotkey = new GlobalHotkey();
+    readonly List<GlobalHotkey> presetHotkeys = new List<GlobalHotkey>();
+    string registeredPresetShortcuts;
     AppSettings settings;
     ContextMenuStrip trayMenu;
     TrayPanel trayPanel; // created when the menu first opens
@@ -35,8 +38,13 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         {
             SaveSettings();
             ShowLightState();
+            RegisterPresetShortcuts();
         };
         service.MonitorsChanged += ShowLightState;
+        service.PresetApplied += delegate(DisplayPreset preset, string error)
+        {
+            if (error != null) ShowNotification(Loc.T("notify.error"), string.Format(Loc.T("preset.failed"), preset.Name, error));
+        };
 
         trayIcon.Icon = appIcon;
         trayIcon.Text = TrayTitle;
@@ -45,6 +53,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         trayIcon.Visible = true;
         lightsHotkey.Pressed += service.ToggleAllLights;
         RegisterLightsShortcut();
+        RegisterPresetShortcuts();
 
         service.Refresh();
         if (showWindow) ShowMainWindow();
@@ -55,6 +64,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         trayIcon.Visible = false;
         trayIcon.Dispose();
         lightsHotkey.Dispose();
+        foreach (GlobalHotkey hotkey in presetHotkeys) hotkey.Dispose();
         if (mainForm != null) mainForm.Dispose();
         trayMenu.Dispose();
         service.Dispose();
@@ -157,12 +167,32 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         service.Locks = settings.Locks;
         service.OverviewFeatures = settings.OverviewFeatures;
         service.LightsOff = settings.LightsOff;
+        service.Presets = settings.Presets;
     }
 
     void RegisterLightsShortcut()
     {
         if (!lightsHotkey.Register(settings.LightsShortcut))
             ShowNotification(Loc.T("notify.error"), string.Format(Loc.T("shortcut.taken"), ShortcutBox.Describe(settings.LightsShortcut)));
+    }
+
+    // One shortcut per preset that has one. Registered again only when a shortcut, or which preset holds it, changed.
+    void RegisterPresetShortcuts()
+    {
+        string shortcuts = string.Join(",", settings.Presets.Select(p => ((int)p.Shortcut).ToString()).ToArray());
+        if (shortcuts == registeredPresetShortcuts) return;
+        registeredPresetShortcuts = shortcuts;
+        foreach (GlobalHotkey old in presetHotkeys) old.Dispose();
+        presetHotkeys.Clear();
+        foreach (DisplayPreset preset in settings.Presets.Where(p => p.Shortcut != Keys.None))
+        {
+            DisplayPreset target = preset; // the live object, so a renamed or changed preset is applied as it is now
+            var hotkey = new GlobalHotkey();
+            hotkey.Pressed += delegate { service.ApplyPreset(target); };
+            presetHotkeys.Add(hotkey);
+            if (!hotkey.Register(preset.Shortcut))
+                ShowNotification(Loc.T("notify.error"), string.Format(Loc.T("preset.shortcutTaken"), ShortcutBox.Describe(preset.Shortcut), preset.Name));
+        }
     }
 
     // Dark screen in the icon, and the tooltip names the displays, while any connected display's light is off.
@@ -187,7 +217,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     }
 
     // Called by the Settings page on every change, which edits only the language, theme and shortcut; everything edited
-    // elsewhere (sync, peak brightness, locks, overview, lights) stays the live one.
+    // elsewhere (sync, peak brightness, locks, overview, lights, presets) stays the live one.
     public void ApplySettings(AppSettings changed)
     {
         bool languageChanged = changed.Language != settings.Language;
@@ -198,6 +228,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         changed.Locks = settings.Locks;
         changed.OverviewFeatures = settings.OverviewFeatures;
         changed.LightsOff = settings.LightsOff;
+        changed.Presets = settings.Presets;
         settings = changed;
         Loc.Language = settings.Language;
         SaveSettings();

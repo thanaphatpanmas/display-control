@@ -16,9 +16,9 @@
 
 ## [ARCHITECTURE.md](../ARCHITECTURE.md) — โครงสร้างของแอป
 
-- [Features](../ARCHITECTURE.md#features): ฟีเจอร์ทั้งหมดและไฟล์ที่ทำแต่ละอย่าง: ปรับภาพ สี ความสว่างโดยประมาณ, Sync displays, ล็อกค่า, ปิดไฟจอ (ความสว่าง 0) และ Check for Updates แบบติดตั้งในแอป
+- [Features](../ARCHITECTURE.md#features): ฟีเจอร์ทั้งหมดและไฟล์ที่ทำแต่ละอย่าง: ปรับภาพ สี ความสว่างโดยประมาณ, Sync displays, ล็อกค่า, ปิดไฟจอ (ความสว่าง 0), พรีเซ็ต (จอที่เปิด ความละเอียดแยกทีละจอ ไฟจอ ใช้ในครั้งเดียว และบอกว่าตอนนี้ใช้พรีเซ็ตไหนอยู่) และ Check for Updates แบบติดตั้งในแอป
 - [Notification area](../ARCHITECTURE.md#notification-area): คลิกซ้ายเปิดหน้าต่างหลัก คลิกขวาเปิดเมนูแบบ `ContextMenuStrip` ที่ Windows เปิดปิดให้เอง
-- [Data flow](../ARCHITECTURE.md#data-flow): การอ่าน/เขียนค่าจอผ่าน worker thread ของ `MonitorService` และการส่งผลกลับมาที่ UI
+- [Data flow](../ARCHITECTURE.md#data-flow): การอ่าน/เขียนค่าจอผ่าน worker thread ของ `MonitorService` และการส่งผลกลับมาที่ UI รวมถึงลำดับการใช้พรีเซ็ต (จัดจอ → รอ → รีเฟรช → ไฟจอ)
 - [Directory placement patterns](../ARCHITECTURE.md#directory-placement-patterns): ผังไฟล์ทั้งหมด ทิศทาง dependency และที่วางไฟล์ใหม่
 - [Runtime footprint](../ARCHITECTURE.md#runtime-footprint) และ [Uninstall](../ARCHITECTURE.md#uninstall): ไฟล์ registry และ mutex ที่แอปใช้ ติดตั้งที่ `C:\Program Files` เป็นค่าเริ่มต้น และสิ่งที่ถูกลบตอนถอนการติดตั้ง
 - [Decisions and limits](../ARCHITECTURE.md#decisions-and-limits): เหตุผลของการตัดสินใจหลักและข้อจำกัดที่รู้อยู่

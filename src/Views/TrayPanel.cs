@@ -4,11 +4,13 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
-// The quick controls on the tray icon's right click: per monitor its light switch and the sliders chosen on the Overview
-// page (brightness by default), then app commands. It is hosted in a ContextMenuStrip (see Tray), so Windows' own menu
-// handling opens and closes it, the same way as every tray menu.
+// The quick controls on the tray icon's right click: the presets, then per monitor its light switch and the sliders chosen
+// on the Overview page (brightness by default), then app commands. It is hosted in a ContextMenuStrip (see Tray), so
+// Windows' own menu handling opens and closes it, the same way as every tray menu.
 class TrayPanel : Panel
 {
+    const int MaxPresetColumns = 4;
+
     readonly MonitorService service;
     readonly FlowLayoutPanel content = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = Point.Empty };
     readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Theme.Danger, Font = Theme.Caption, UseMnemonic = false, Visible = false };
@@ -16,6 +18,8 @@ class TrayPanel : Panel
     readonly int padding = DisplayScale.Scale(12);
     readonly float layoutFactor = DisplayScale.Factor;
     string shownFeatures;
+    string shownPresets;
+    readonly Dictionary<DisplayPreset, ThemedButton> presetButtons = new Dictionary<DisplayPreset, ThemedButton>();
     string shownLayout;
 
     // A command was chosen; the menu closes before the command runs.
@@ -92,6 +96,7 @@ class TrayPanel : Panel
             MonitorInfo monitor = service.Monitors.FirstOrDefault(m => m.Id == control.MonitorId);
             if (monitor != null) control.ShowValueOf(monitor);
         }
+        ShowActivePreset();
     }
 
     string LayoutKey()
@@ -111,6 +116,8 @@ class TrayPanel : Panel
         foreach (Control control in old)
             if (control != errorLabel) control.Dispose();
 
+        shownPresets = PresetNames();
+        AddPresets();
         if (service.Monitors.Count == 0)
             AddRow(CreateNote(Loc.T(service.HasLoaded ? "monitors.none" : "monitors.loading")));
         shownFeatures = ShownFeatures();
@@ -172,15 +179,64 @@ class TrayPanel : Panel
         }
     }
 
+    // One button per preset, wrapping to the panel's width; a click closes the menu, then applies the preset.
+    void AddPresets()
+    {
+        presetButtons.Clear();
+        if (service.Presets == null || service.Presets.Count == 0) return;
+        AddRow(new Label { Text = Loc.T("preset.title"), Height = DisplayScale.Scale(32), Font = Theme.BodyStrong, ForeColor = Theme.Text, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false })
+            .Margin = new Padding(padding, padding / 2, padding, 0);
+        // The buttons fill the width in rows of at most MaxPresetColumns, as evenly as the count allows (5 is 3 + 2).
+        int count = service.Presets.Count;
+        int rows = (count + MaxPresetColumns - 1) / MaxPresetColumns;
+        int columns = (count + rows - 1) / rows;
+        int width = contentWidth - 2 * padding, gap = DisplayScale.Scale(8);
+        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(width, 0) };
+        for (int index = 0; index < count; index++)
+        {
+            DisplayPreset target = service.Presets[index];
+            int inRow = Math.Min(columns, count - index / columns * columns);
+            bool lastInRow = index % columns == inRow - 1;
+            var button = new ThemedButton { Text = target.Name, Glyph = Glyphs.Layers, Margin = new Padding(0, 0, lastInRow ? 0 : gap, gap), UseMnemonic = false };
+            button.Size = new Size((width - gap * (inRow - 1)) / inRow, button.GetPreferredSize(Size.Empty).Height);
+            button.Click += delegate { Raise(delegate { service.ApplyPreset(target); }); };
+            buttons.Controls.Add(button);
+            presetButtons.Add(target, button);
+        }
+        AddRow(buttons);
+        AddSeparator();
+        ShowActivePreset();
+    }
+
+    // The preset in use is filled with the accent colour and ticked; a click still applies it again.
+    void ShowActivePreset()
+    {
+        DisplayPreset active = service.ActivePreset;
+        foreach (KeyValuePair<DisplayPreset, ThemedButton> entry in presetButtons)
+        {
+            bool isActive = entry.Key == active;
+            entry.Value.Look = isActive ? ButtonLook.Accent : ButtonLook.Standard;
+            entry.Value.Glyph = isActive ? Glyphs.CheckMark : Glyphs.Layers;
+            entry.Value.AccessibleDescription = isActive ? Loc.T("preset.inUse") : null;
+        }
+    }
+
+    string PresetNames()
+    {
+        return service.Presets == null ? string.Empty : string.Join("\n", service.Presets.Select(p => p.Name).ToArray());
+    }
+
     string ShownFeatures()
     {
         return string.Join(",", MonitorInfo.AllFeatures.Where(service.IsShownInOverview).Select(f => f.ToString()).ToArray());
     }
 
-    // A different choice on the Overview page changes the rows; locks and lights update their own controls.
+    // A different choice on the Overview page or a renamed, added or deleted preset changes the rows; locks, lights and
+    // the preset in use update their own controls.
     void OnSettingsChanged()
     {
-        if (ShownFeatures() != shownFeatures) Rebuild();
+        if (ShownFeatures() != shownFeatures || PresetNames() != shownPresets) Rebuild();
+        else ShowActivePreset();
     }
 
     Control AddRow(Control control)

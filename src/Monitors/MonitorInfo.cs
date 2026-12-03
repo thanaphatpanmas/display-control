@@ -49,6 +49,8 @@ class MonitorInfo
     public int RotationDegrees { get; set; }
     public MonitorBackend Backend { get; set; }
     public EdidInfo Edid { get; set; } // null when Windows has none for this monitor
+    // Resolutions Windows offers for this display, largest first; null when unknown.
+    public IList<Size> Resolutions { get; set; }
 
     public FeatureRange Brightness
     {

@@ -21,10 +21,18 @@ static class Glyphs
     public const string Power = "\uE7E8";
     public const string OpenExternal = "\uE8A7";
     public const string ChevronDown = "\uE70D";
+    public const string ChevronUp = "\uE70E";
+    public const string Edit = "\uE70F";
+    public const string ArrowUp = "\uE74A";
+    public const string ArrowDown = "\uE74B";
+    public const string More = "\uE712";
     public const string CheckMark = "\uE73E";
     public const string Close = "\uE711";
     public const string Lock = "\uE72E";
     public const string Unlock = "\uE785";
     public const string Home = "\uE80F";
     public const string Keyboard = "\uE765";
+    public const string Layers = "\uE81E";
+    public const string Play = "\uE768";
+    public const string Rename = "\uE8AC";
 }

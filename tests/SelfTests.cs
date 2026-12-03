@@ -50,6 +50,8 @@ static class SelfTests
     {
         NativeMethods.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
+        // As in Program.Main: labels draw with GDI, as TextRenderer measures; GDI+ draws Thai wider and clipped wrapped notes.
+        Application.SetCompatibleTextRenderingDefault(false);
         Directory.CreateDirectory(OutputFolder);
 
         Run("Monitor ids", TestMonitorIds);
@@ -261,14 +263,68 @@ static class SelfTests
             Check(loaded.OverviewFeatures.SetEquals(new[] { MonitorFeature.Contrast, MonitorFeature.RedGain }), "round-trips what the Overview shows");
             Check(loaded.LightsOff[realId] == 42 && loaded.LightsShortcut == (Keys.Control | Keys.Shift | Keys.F9), "round-trips the brightness to restore and the lights shortcut");
 
+            Check(loaded.Presets.Count == 0, "there are no presets by default");
+            settings.Presets.Add(new DisplayPreset { Name = "Remote | Mac", Layout = PresetLayout.Only, OnlyMonitorId = realId, OnlyMonitorName = "LG|ULTRAFINE", Light = PresetLight.Off, Shortcut = Keys.Control | Keys.Alt | Keys.R,
+                Resolutions = { new PresetResolution { MonitorId = realId, MonitorName = "LG|ULTRAFINE", Width = 1920, Height = 1080 } } });
+            settings.Presets.Add(new DisplayPreset { Name = "ที่บ้าน", Layout = PresetLayout.Extend, Light = PresetLight.On });
+            settings.Presets.Add(new DisplayPreset { Name = "Desk", Layout = PresetLayout.Extend, Resolutions =
+                { new PresetResolution { MonitorId = realId, MonitorName = "LG;27", Width = 2560, Height = 1440 }, new PresetResolution { MonitorId = "OTHER\\1", MonitorName = "TV @ home", Width = 1280, Height = 720 } } });
+            SettingsStore.Save(settings, path);
+            List<DisplayPreset> presets = SettingsStore.Load(path).Presets;
+            Check(presets.Count == 3 && presets[0].Name == "Remote | Mac" && presets[0].Layout == PresetLayout.Only && presets[0].OnlyMonitorId == realId && presets[0].OnlyMonitorName == "LGULTRAFINE"
+                && presets[0].Resolutions.Count == 1 && presets[0].Resolutions[0].Width == 1920 && presets[0].Resolutions[0].Height == 1080 && presets[0].ChangesResolution && presets[0].Light == PresetLight.Off && presets[0].Shortcut == (Keys.Control | Keys.Alt | Keys.R),
+                "round-trips a preset in order, with a '|' in its name (dropped from the display's name)");
+            Check(presets[1].Name == "ที่บ้าน" && presets[1].Layout == PresetLayout.Extend && presets[1].Light == PresetLight.On && presets[1].Shortcut == Keys.None && presets[1].OnlyMonitorId == null && !presets[1].ChangesResolution,
+                "round-trips a Thai name and a preset without a display, resolution or shortcut");
+            Check(presets[2].Resolutions.Count == 2 && presets[2].ResolutionOf(realId).Width == 2560 && presets[2].ResolutionOf(realId).MonitorName == "LG27"
+                && presets[2].ResolutionOf("OTHER\\1").Height == 720 && presets[2].ResolutionOf("OTHER\\1").MonitorName == "TV @ home" && presets[2].ResolutionsToApply().Count == 2,
+                "round-trips a resolution per display (a ';' is dropped from the display's name)");
+            File.WriteAllLines(path, new[] { "Preset=Only|Off|1366x768|0|TV\\1|TV|Old", "Preset=Only|Off|0x0|0|TV\\1|TV|Old" });
+            presets = SettingsStore.Load(path).Presets;
+            Check(presets.Count == 2 && presets[0].ResolutionOf("TV\\1").Width == 1366 && presets[0].ResolutionOf("TV\\1").MonitorName == "TV" && !presets[1].ChangesResolution,
+                "reads the single resolution of test builds as the resolution of the \"only\" display");
+            var mixed = new DisplayPreset { Layout = PresetLayout.Only, OnlyMonitorId = "A", Resolutions = { new PresetResolution { MonitorId = "a", Width = 800, Height = 600 }, new PresetResolution { MonitorId = "B", Width = 640, Height = 480 } } };
+            Check(mixed.ResolutionsToApply().Single().Width == 800, "an \"only\" preset sets the resolution of the display left on and no other");
+            mixed.Layout = PresetLayout.Duplicate;
+            Check(!mixed.ChangesResolution, "Duplicate sets no resolution");
+            mixed.Layout = PresetLayout.Keep;
+            Check(mixed.ResolutionsToApply().Count == 2, "Leave as is and Extend set every display's");
+            DisplayPreset mixedCopy = mixed.Clone();
+            mixedCopy.SetResolution("B", "B", Size.Empty);
+            mixedCopy.Resolutions[0].Width = 1;
+            Check(mixed.Resolutions.Count == 2 && mixed.Resolutions[0].Width == 800 && mixedCopy.Resolutions.Count == 1, "a copy has its own resolutions");
+
+            // Which preset is in use, from the displays that are on.
+            var big = new MonitorInfo { Id = "A", Bounds = new Rectangle(0, 0, 3840, 2160), Brightness = new FeatureRange(50, 100) };
+            var small = new MonitorInfo { Id = "B", Bounds = new Rectangle(3840, 0, 1920, 1080) };
+            var mirror = new MonitorInfo { Id = "B", Bounds = big.Bounds };
+            Func<string, bool> allOn = id => true, allOff = id => false;
+            var extend = new DisplayPreset { Layout = PresetLayout.Extend, Light = PresetLight.On };
+            var only = new DisplayPreset { Layout = PresetLayout.Only, OnlyMonitorId = "a", Light = PresetLight.Off, Resolutions = { new PresetResolution { MonitorId = "A", Width = 1920, Height = 1080 } } };
+            Check(extend.IsInUse(new[] { big, small }, allOn) && !extend.IsInUse(new[] { big, mirror }, allOn) && !extend.IsInUse(new[] { big }, allOn) && !extend.IsInUse(new[] { big, small }, allOff),
+                "Extend is in use with two displays side by side and its light");
+            Check(new DisplayPreset { Layout = PresetLayout.Duplicate }.IsInUse(new[] { big, mirror }, allOn) && !new DisplayPreset { Layout = PresetLayout.Duplicate }.IsInUse(new[] { big, small }, allOn),
+                "Duplicate is in use when the displays share their bounds");
+            var oneAtHd = new MonitorInfo { Id = "A", Bounds = new Rectangle(0, 0, 1920, 1080), Brightness = big.Brightness };
+            var oneOnItsSide = new MonitorInfo { Id = "A", Bounds = new Rectangle(0, 0, 1080, 1920), RotationDegrees = 90, Brightness = big.Brightness };
+            Check(only.IsInUse(new[] { oneAtHd }, allOff) && only.IsInUse(new[] { oneOnItsSide }, allOff) && !only.IsInUse(new[] { big }, allOff) && !only.IsInUse(new[] { oneAtHd }, allOn)
+                && !only.IsInUse(new[] { oneAtHd, small }, allOff), "\"only\" needs that display alone, at its resolution (either way round) and with its light");
+            Check(!new DisplayPreset().IsInUse(new[] { big }, allOn) && new DisplayPreset { Light = PresetLight.On }.IsInUse(new[] { big, small }, allOn),
+                "a preset that changes nothing is never in use; a lights-only one is when the lights match");
+            File.WriteAllLines(path, Enumerable.Range(1, DisplayPreset.MaximumCount + 2).Select(n => "Preset=Keep|Off|0x0|0|||P" + n).ToArray());
+            Check(SettingsStore.Load(path).Presets.Count == DisplayPreset.MaximumCount, "reads at most " + DisplayPreset.MaximumCount + " presets");
+
             File.WriteAllLines(path, new[] { "PeakNits.X=abc", "PeakNits.Y=-5", "PeakNits.=300", "Sync.Brightness=True", "SyncPoint.Brightness=A:1", "SyncPoint.Brightness=A:1|B:x", "SyncPoint.Contrast=A:-3|B:4",
-                "Lock.A=Gamma,7", "Lock.=Brightness", "Overview=,Gamma", "LightOff.A=-1", "LightsShortcut=65" });
+                "Lock.A=Gamma,7", "Lock.=Brightness", "Overview=,Gamma", "LightOff.A=-1", "LightsShortcut=65",
+                "Preset=Only|Off|0x0|0||X|No display", "Preset=Sideways|Off|0x0|0|||A", "Preset=1|Off|0x0|0|||A", "Preset=Keep|Dim|0x0|0|||A", "Preset=Keep|Off|wide|0|||A",
+                "Preset=Keep|Off|-1x5|0|||A", "Preset=Extend|Off|800x600@@X|0|||A", "Preset=Extend|Off|0x0@X@X|0|||A", "Preset=Extend|Off|800x600@X@X;axb@Y@Y|0|||A", "Preset=Keep|Off|0x0|65|||A", "Preset=Keep|Off|0x0|0|||  ", "Preset=Keep|Off|0x0|0|||" + new string('a', DisplayPreset.MaximumNameLength + 1), "Preset=Keep|Off" });
             AppSettings broken = SettingsStore.Load(path);
             Check(broken.Sync.Points.Count == 0, "drops points with one monitor or bad or negative levels");
             Check(!broken.Sync.IsEnabled, "sync stays off when none of its points could be read");
             Check(!broken.Luminance.PeakOverrides.Any(), "ignores peak values that are not positive numbers or have no monitor");
             Check(!broken.Locks.Entries.Any() && broken.OverviewFeatures.SetEquals(new[] { MonitorFeature.Brightness }), "ignores unknown features in locks and the Overview, which never ends up empty");
             Check(broken.LightsOff.Count == 0 && broken.LightsShortcut == AppSettings.DefaultLightsShortcut, "ignores a negative level to restore and a shortcut without Ctrl or Alt");
+            Check(broken.Presets.Count == 0, "drops presets with an unknown arrangement or light, a bad size or shortcut, no or too long a name, missing fields, or \"only\" without a display");
 
             File.WriteAllLines(path, new[] { "Sync.Contrast=True", "SyncPoint.Contrast=A:3|B:4", "SyncPoint.RedGain=A:3|B:4", "SyncPoint.Brightness=A:5|B:6", "LightsShortcut=0" });
             AppSettings older = SettingsStore.Load(path);
@@ -281,7 +337,10 @@ static class SelfTests
             copy.Locks.SetLocked(realId, MonitorFeature.Brightness, false);
             copy.OverviewFeatures.Clear();
             copy.LightsOff.Clear();
-            Check(settings.Language == "th" && settings.Sync.IsEnabled && settings.Locks.IsLocked(realId, MonitorFeature.Brightness) && settings.OverviewFeatures.Count == 2 && settings.LightsOff.Count == 1, "Clone is independent, including sync, locks, the Overview and lights");
+            copy.Presets[0].Name = "changed";
+            copy.Presets.RemoveAt(1);
+            Check(settings.Language == "th" && settings.Sync.IsEnabled && settings.Locks.IsLocked(realId, MonitorFeature.Brightness) && settings.OverviewFeatures.Count == 2 && settings.LightsOff.Count == 1
+                && settings.Presets.Count == 3 && settings.Presets[0].Name == "Remote | Mac", "Clone is independent, including sync, locks, the Overview, lights and presets");
             Check(StartupRegistration.CommandLine.EndsWith(" " + AppInfo.BackgroundArgument), "the Run value starts the app in the background");
         }
         finally
@@ -308,7 +367,8 @@ static class SelfTests
         }
         // Keys chosen with ?: are not found by the pattern above.
         foreach (string key in new[] { "control.decrease", "control.increase", "monitors.none", "monitors.loading", "crash.fatal", "crash.recovered", "common.on", "common.off",
-            "lock.lockOne", "lock.unlockOne", "monitor.unsupported", "overview.nothingToShow" })
+            "lock.lockOne", "lock.unlockOne", "monitor.unsupported", "overview.nothingToShow",
+            "preset.newTitle", "preset.editTitle", "preset.showDetails", "preset.hideDetails", "preset.lightOff", "preset.lightOn" })
             usedKeys.Add(key);
 
         var known = new HashSet<string>(Loc.Keys);
@@ -484,6 +544,23 @@ static class SelfTests
             service.ToggleAllLights();
             Check(service.LightsOff.Count == 0 && service.Monitors[0].Brightness.Current == 50, "a light that was already off comes back at the level it had");
         }
+
+        // Presets that leave the displays as they are; arranging displays is not tested, since it would change real ones.
+        using (var service = new MonitorService())
+        {
+            SetMonitors(service, SampleMonitors());
+            service.LightsOff = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var applied = new List<string>();
+            service.PresetApplied += delegate(DisplayPreset preset, string error) { applied.Add(preset.Name + ":" + (error ?? "ok")); };
+
+            service.ApplyPreset(new DisplayPreset { Name = "Dark", Light = PresetLight.Off });
+            Check(!service.IsLightOn("SAMPLE\\1") && !service.IsLightOn("SAMPLE\\2") && service.Monitors[0].Brightness.Current == 0 && applied.SequenceEqual(new[] { "Dark:ok" }),
+                "a preset that leaves the displays alone switches every light off at once and reports it");
+            service.ApplyPreset(new DisplayPreset { Name = "Same" });
+            Check(!service.IsLightOn("SAMPLE\\1") && applied.Last() == "Same:ok", "\"Leave as is\" for the light changes no light");
+            service.ApplyPreset(new DisplayPreset { Name = "Bright", Light = PresetLight.On });
+            Check(service.LightsOff.Count == 0 && service.Monitors[0].Brightness.Current == 20 && service.Monitors[1].Brightness.Current == 60, "a preset with the light on brings every display back to its level");
+        }
     }
 
     // Reads the real monitors without changing anything. CI machines usually have none that answer DDC/CI.
@@ -525,6 +602,12 @@ static class SelfTests
             }
             Check(service.Monitors.Select(m => m.Id).Distinct().Count() == service.Monitors.Count, "found " + service.Monitors.Count + " monitor(s), each with its own id");
             Check(service.Monitors.Count(m => m.IsPrimary) <= 1, "at most one main display");
+
+            List<string> connected = DisplayLayout.ConnectedMonitorIds();
+            Console.WriteLine("       Display configuration: {0}", string.Join(", ", connected.ToArray()));
+            List<MonitorInfo> named = service.Monitors.Where(m => !m.Id.Contains("#")).ToList(); // ids made from a Windows device name
+            Check(named.All(m => connected.Contains(m.Id)), "the display configuration names every display by the same id as the monitor list");
+            Check(service.Monitors.All(m => m.Resolutions != null && m.Resolutions.Count > 0 && m.Resolutions.Distinct().Count() == m.Resolutions.Count), "each display lists its resolutions, without repeats");
         }
     }
 
@@ -559,6 +642,10 @@ static class SelfTests
             service.Locks = host.Settings.Locks;
             service.OverviewFeatures = host.Settings.OverviewFeatures;
             service.LightsOff = host.Settings.LightsOff;
+            service.Presets = host.Settings.Presets;
+            service.Presets.Add(new DisplayPreset { Name = "Remote", Layout = PresetLayout.Only, OnlyMonitorId = "SAMPLE\\1", OnlyMonitorName = "Studio Display 27", Light = PresetLight.Off, Shortcut = Keys.Control | Keys.Alt | Keys.R,
+                Resolutions = { new PresetResolution { MonitorId = "SAMPLE\\1", MonitorName = "Studio Display 27", Width = 1920, Height = 1080 } } });
+            service.Presets.Add(new DisplayPreset { Name = "Home", Layout = PresetLayout.Extend, Light = PresetLight.On });
             SetMonitors(service, sample);
             foreach (bool isDark in new[] { false, true })
             {
@@ -577,13 +664,43 @@ static class SelfTests
                         RenderScrolled(mainForm, "main-" + language + "-" + theme);
                         mainForm.ShowSettingsPage();
                         RenderForm(mainForm, "settings-" + language + "-" + theme);
+                        mainForm.ShowPresetsPage();
+                        RenderForm(mainForm, "presets-" + language + "-" + theme);
+                        PresetsPage presetsPage = FindAll<PresetsPage>(mainForm).Single();
+                        ClickAndWait(presetsPage, Loc.T("preset.showDetails"));
+                        RenderForm(mainForm, "presets-details-" + language + "-" + theme);
+                        using (ContextMenuStrip menu = CreateRowMenu(presetsPage, service.Presets[0]))
+                            RenderMenu(menu, "presets-menu-" + language + "-" + theme);
+                        ChooseFromMenu(presetsPage, service.Presets[0], Loc.T("preset.edit"));
+                        RenderForm(mainForm, "presets-edit-" + language + "-" + theme);
                     }
                     using (var panel = new TrayPanel(service))
+                    {
                         RenderPanel(panel, "tray-panel-" + language + "-" + theme);
+                        List<ThemedButton> presetButtons = FindAll<ThemedButton>(panel).Where(b => b.Text == "Remote" || b.Text == "Home").ToList();
+                        Check(presetButtons.Count == 2 && presetButtons[0].Width == presetButtons[1].Width
+                            && Math.Abs(2 * presetButtons[0].Width + DisplayScale.Scale(8) - (DisplayScale.Scale(380) - 2 * DisplayScale.Scale(12))) <= 1,
+                            "the tray panel has a button per preset, sharing the width");
+                        Check(presetButtons[1].Text == "Home" && presetButtons[1].Look == ButtonLook.Accent && presetButtons[1].Glyph == Glyphs.CheckMark && presetButtons[0].Look == ButtonLook.Standard,
+                            "the tray panel marks the preset in use");
+                    }
                 }
             }
             Theme.Override(false);
+            var extraPresets = new[] { "Desk", "TV", "Travel" }.Select(name => new DisplayPreset { Name = name }).ToList();
+            service.Presets.AddRange(extraPresets);
+            using (var panel = new TrayPanel(service))
+            {
+                RenderPanel(panel, "tray-panel-five-presets");
+                var names = new HashSet<string>(service.Presets.Select(p => p.Name));
+                List<ThemedButton> presetButtons = FindAll<ThemedButton>(panel).Where(b => names.Contains(b.Text)).ToList();
+                Check(presetButtons.Count == 5 && presetButtons.Take(3).Select(b => b.Top).Distinct().Count() == 1 && presetButtons[3].Top > presetButtons[0].Top
+                    && presetButtons[3].Top == presetButtons[4].Top && presetButtons[3].Width > presetButtons[0].Width,
+                    "five presets fill two rows, three then two");
+            }
+            foreach (DisplayPreset extra in extraPresets) service.Presets.Remove(extra);
             Loc.Language = "en";
+            TestPresetsPage(service, host);
 
             service.Sync = new SyncProfile();
             foreach (string language in new[] { "en", "th" })
@@ -768,6 +885,202 @@ static class SelfTests
         Check(true, "forms rendered to " + OutputFolder);
     }
 
+    // The page's own rules, on the two presets of TestRenderedForms ("Remote": only display 1 at 1920 × 1080, Ctrl+Alt+R;
+    // "Home": extend, light on).
+    static void TestPresetsPage(MonitorService service, TestHost host)
+    {
+        MethodInfo pressKeys = typeof(ShortcutBox).GetMethod("Change", BindingFlags.Instance | BindingFlags.NonPublic);
+        DisplayPreset remote = service.Presets[0], home = service.Presets[1];
+        using (var mainForm = new MainForm(service, host))
+        {
+            mainForm.ShowPresetsPage();
+            RenderForm(mainForm, "presets-list"); // creates the handles the page posts its rebuilds to
+            PresetsPage page = FindAll<PresetsPage>(mainForm).Single();
+            Check(service.ActivePreset == home && FindAll<SettingCard>(page)[2].Description.StartsWith(Loc.T("preset.inUse"))
+                && !FindAll<SettingCard>(page)[1].Description.StartsWith(Loc.T("preset.inUse")), "the row of the preset in use says so (Home: the sample displays are side by side, lights on)");
+            var bright = new DisplayPreset { Name = "Bright", Light = PresetLight.On };
+            service.Presets.Add(bright);
+            Check(service.ActivePreset == home, "of several presets in use, the first is shown");
+            service.ApplyPreset(bright); // lights already on: nothing is written
+            Check(service.ActivePreset == bright, "unless another one was applied last");
+            service.Presets.Remove(bright);
+            Check(service.ActivePreset == home, "a deleted preset is not in use");
+            Check(FindAll<SettingCard>(page).Count == 3 && FindAll<ThemedComboBox>(page).Count == 0 && !page.IsEditing, "the list has the Add row and one row per preset, and nothing to edit");
+            Check(FindAll<SettingCard>(page).Skip(1).All(row => FindAll<ThemedButton>(row).Count == 3)
+                && FindAll<ThemedButton>(page).Count(b => b.Text == Loc.T("preset.apply")) == 2, "each row has three buttons: Apply, More and the chevron");
+
+            Check(!IsMenuCommandEnabled(page, remote, Loc.T("preset.moveUp")) && IsMenuCommandEnabled(page, remote, Loc.T("preset.moveDown"))
+                && IsMenuCommandEnabled(page, home, Loc.T("preset.moveUp")) && !IsMenuCommandEnabled(page, home, Loc.T("preset.moveDown")),
+                "in the More menu the first preset can't move up and the last can't move down");
+            int saves = 0;
+            Action countSave = delegate { saves++; };
+            service.SettingsChanged += countSave;
+            ChooseFromMenu(page, home, Loc.T("preset.moveUp"));
+            service.SettingsChanged -= countSave;
+            Check(service.Presets[0] == home && service.Presets[1] == remote && saves == 1
+                && FindAll<ThemedButton>(FindAll<SettingCard>(page)[1]).Any(b => b.AccessibleName == string.Format(Loc.T("preset.more"), "Home")), "moving Home up puts it first, saves the order and redraws the list");
+            ChooseFromMenu(page, home, Loc.T("preset.moveDown"));
+            Check(service.Presets[0] == remote && service.Presets[1] == home, "and moving it down puts it back");
+
+            ClickAndWait(page, Loc.T("preset.showDetails"));
+            Check(FindAll<TextBox>(page).Any(t => t.Text == "1920 × 1080") && FindAll<ThemedButton>(page).Count(b => b.AccessibleName == Loc.T("preset.hideDetails")) == 1,
+                "the chevron opens one preset's details");
+            ClickAndWait(page, Loc.T("preset.hideDetails"));
+            Check(FindAll<CardPanel>(page).Count == 0, "and closes them again");
+
+            // Edit: nothing changes until Save; a clash or an empty name keeps the editor open.
+            ChooseFromMenu(page, home, Loc.T("preset.edit"));
+            Check(page.IsEditing && FindAll<ThemedComboBox>(page).Count == 4, "Edit opens the editor, with a resolution per display");
+            TextBox nameBox = FindAll<TextBox>(page).First(t => !(t is ShortcutBox));
+            ShortcutBox shortcut = FindAll<ShortcutBox>(page).Single();
+            nameBox.Text = "At home";
+            pressKeys.Invoke(shortcut, new object[] { Keys.Control | Keys.Alt | Keys.R });
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(page.IsEditing && home.Name == "Home" && home.Shortcut == Keys.None, "a shortcut another preset uses is not saved, and the editor stays open");
+            pressKeys.Invoke(shortcut, new object[] { host.Settings.LightsShortcut });
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(page.IsEditing && home.Shortcut == Keys.None, "nor is the lights shortcut");
+            pressKeys.Invoke(shortcut, new object[] { Keys.Control | Keys.Alt | Keys.H });
+            nameBox.Text = "  ";
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(page.IsEditing && home.Name == "Home", "an empty name is not saved");
+            nameBox.Text = "At home";
+            FindBox(page, Loc.T("light.title")).SelectedIndex = (int)PresetLight.Off;
+            Check(home.Light == PresetLight.On && home.Shortcut == Keys.None, "changes wait for Save");
+            ClickAndWait(page, Loc.T("preset.cancel"));
+            Check(!page.IsEditing && home.Name == "Home" && home.Light == PresetLight.On, "Cancel drops them");
+            ChooseFromMenu(page, home, Loc.T("preset.edit"));
+            FindAll<TextBox>(page).First(t => !(t is ShortcutBox)).Text = "At home";
+            pressKeys.Invoke(FindAll<ShortcutBox>(page).Single(), new object[] { Keys.Control | Keys.Alt | Keys.H });
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(!page.IsEditing && service.Presets[1] == home && home.Name == "At home" && home.Shortcut == (Keys.Control | Keys.Alt | Keys.H), "Save changes the preset itself and goes back to the list");
+            home.Name = "Home";
+            home.Shortcut = Keys.None;
+
+            // Displays and resolutions, on a copy of Remote. Studio Display 27 offers 3 sizes, Portable 15.6 offers 2.
+            string studioName = string.Format(Loc.T("preset.resolutionOf"), "Studio Display 27"), portableName = string.Format(Loc.T("preset.resolutionOf"), "Portable 15.6");
+            ChooseFromMenu(page, remote, Loc.T("preset.edit"));
+            ThemedComboBox displays = FindBox(page, Loc.T("preset.displays")), studio = FindBox(page, studioName), portable = FindBox(page, portableName);
+            Check(displays.Items.Count == 6 && displays.Text == string.Format(Loc.T("preset.only"), "Studio Display 27"), "Displays offers leave as is, extend, duplicate and each display alone");
+            Check(studio.Items.Count == 4 && studio.Text == "1920 × 1080" && portable.Items.Count == 3 && portable.SelectedIndex == 0,
+                "each display offers its own resolutions and shows the chosen one");
+            Check(IsShown(CardOf(studio)) && !IsShown(CardOf(portable)), "\"only\" shows the resolution of the display left on");
+            displays.SelectedIndex = 1;
+            Check(IsShown(CardOf(studio)) && IsShown(CardOf(portable)), "Extend shows every display's");
+            portable.SelectedIndex = 2;
+            displays.SelectedIndex = 2;
+            Check(!IsShown(CardOf(studio)) && !IsShown(CardOf(portable)) && FindAll<Label>(page).Any(l => l.Text == Loc.T("preset.duplicateResolution") && IsShown(l)),
+                "Duplicate shows none and says why");
+            displays.SelectedIndex = 1;
+            Check(portable.Text == "1280 × 720" && remote.Layout == PresetLayout.Only && remote.Resolutions.Count == 1, "choices outlast a change of arrangement, and the preset itself is untouched while editing");
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(remote.Layout == PresetLayout.Extend && remote.Resolutions.Count == 2 && remote.ResolutionOf("SAMPLE\\1").Width == 1920 && remote.ResolutionOf("SAMPLE\\2").Width == 1280
+                && remote.ResolutionOf("SAMPLE\\2").MonitorName == "Portable 15.6", "Save stores a resolution per display");
+            Check(FindAll<SettingCard>(page).Any(c => c.Description != null && c.Description.Contains(string.Format(Loc.T("preset.resolutionCount"), 2))), "the row counts the displays that get a resolution");
+
+            ChooseFromMenu(page, remote, Loc.T("preset.edit"));
+            FindBox(page, Loc.T("preset.displays")).SelectedIndex = 4; // only Portable 15.6
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(remote.OnlyMonitorId == "SAMPLE\\2" && remote.Resolutions.Count == 1 && remote.ResolutionOf("SAMPLE\\2").Height == 720, "Save keeps only the resolutions the arrangement uses");
+
+            remote.SetResolution("SAMPLE\\2", "Portable 15.6", new Size(3840, 2160));
+            ChooseFromMenu(page, remote, Loc.T("preset.edit"));
+            Check(FindBox(page, portableName).SelectedIndex == 0, "a resolution the display doesn't offer is dropped");
+            ClickAndWait(page, Loc.T("preset.cancel"));
+            remote.Layout = PresetLayout.Only;
+            remote.OnlyMonitorId = "SAMPLE\\1";
+            remote.OnlyMonitorName = "Studio Display 27";
+            remote.Resolutions.Clear();
+            remote.SetResolution("SAMPLE\\1", "Studio Display 27", new Size(1920, 1080));
+
+            // Add: a new preset joins the list only when saved.
+            ClickAndWait(page, Loc.T("preset.addButton"));
+            Check(page.IsEditing && service.Presets.Count == 2, "Add opens an empty editor without adding anything yet");
+            ClickAndWait(page, Loc.T("preset.cancel"));
+            ClickAndWait(page, Loc.T("preset.addButton"));
+            ClickAndWait(page, Loc.T("preset.save"));
+            Check(service.Presets.Count == 3 && service.Presets[2].Name == string.Format(Loc.T("preset.newName"), 3) && FindAll<SettingCard>(page).Count == 4, "saving a new preset adds it to the list");
+            service.Presets.RemoveAt(2);
+        }
+
+        var gone = new DisplayPreset { Name = "Old TV", Layout = PresetLayout.Only, OnlyMonitorId = "GONE\\1", OnlyMonitorName = "Old TV",
+            Resolutions = { new PresetResolution { MonitorId = "GONE\\1", MonitorName = "Old TV", Width = 1366, Height = 768 } } };
+        service.Presets.Add(gone);
+        using (var mainForm = new MainForm(service, host))
+        {
+            mainForm.ShowPresetsPage();
+            RenderForm(mainForm, "presets-list-disconnected");
+            PresetsPage page = FindAll<PresetsPage>(mainForm).Single();
+            ChooseFromMenu(page, gone, Loc.T("preset.edit"));
+            ThemedComboBox goneBox = FindBox(page, string.Format(Loc.T("preset.resolutionOf"), "Old TV"));
+            Check(FindBox(page, Loc.T("preset.displays")).Text == string.Format(Loc.T("preset.only"), "Old TV") && goneBox.Text == "1366 × 768" && IsShown(CardOf(goneBox)),
+                "a preset for a display that isn't on keeps its display and resolution");
+            FindBox(page, Loc.T("preset.displays")).SelectedIndex = 1;
+            Check(IsShown(CardOf(goneBox)), "and shows that display's resolution with Extend too");
+            RenderForm(mainForm, "presets-edit-extend");
+        }
+        service.Presets.Remove(gone);
+    }
+
+    static ThemedComboBox FindBox(Control root, string name)
+    {
+        return FindAll<ThemedComboBox>(root).Single(b => b.AccessibleName == name);
+    }
+
+    static SettingCard CardOf(Control control)
+    {
+        while (!(control is SettingCard)) control = control.Parent;
+        return (SettingCard)control;
+    }
+
+    // Whether the control is set to be shown; Visible reads false for everything on a hidden form.
+    static bool IsShown(Control control)
+    {
+        MethodInfo getState = typeof(Control).GetMethod("GetState", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(int) }, null);
+        return (bool)getState.Invoke(control, new object[] { 0x2 });
+    }
+
+    // Runs a command from a preset row's More menu (built as the button builds it), then lets the page's rebuild run.
+    static void ChooseFromMenu(PresetsPage page, DisplayPreset preset, string command)
+    {
+        using (ContextMenuStrip menu = CreateRowMenu(page, preset))
+            menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == command).PerformClick();
+        PumpFor(100);
+    }
+
+    static bool IsMenuCommandEnabled(PresetsPage page, DisplayPreset preset, string command)
+    {
+        using (ContextMenuStrip menu = CreateRowMenu(page, preset))
+            return menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == command).Enabled;
+    }
+
+    // Shown far off-screen like the forms, then drawn; a menu has no window frame for PrintWindow to add.
+    static void RenderMenu(ContextMenuStrip menu, string name)
+    {
+        menu.Show(new Point(OffScreenCoordinate, OffScreenCoordinate));
+        PumpFor(50);
+        using (var bitmap = new Bitmap(menu.Width, menu.Height))
+        {
+            menu.DrawToBitmap(bitmap, new Rectangle(0, 0, menu.Width, menu.Height));
+            bitmap.Save(Path.Combine(OutputFolder, name + ".png"));
+        }
+        menu.Close();
+    }
+
+    static ContextMenuStrip CreateRowMenu(PresetsPage page, DisplayPreset preset)
+    {
+        return (ContextMenuStrip)typeof(PresetsPage).GetMethod("CreateRowMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(page, new object[] { preset });
+    }
+
+    // Clicks the button with this text or accessible name, then lets the page's posted rebuild run. PerformClick does
+    // nothing on a hidden window (RenderForm hides it again), so the click is raised directly.
+    static void ClickAndWait(Control root, string name)
+    {
+        ThemedButton button = FindAll<ThemedButton>(root).First(b => b.Text == name || b.AccessibleName == name);
+        typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(button, new object[] { EventArgs.Empty });
+        PumpFor(100);
+    }
+
     // Saves the rest of a long page, one screen at a time.
     static void RenderScrolled(MainForm form, string name)
     {
@@ -792,6 +1105,8 @@ static class SelfTests
             new MonitorInfo { Id = "SAMPLE\\2", Name = "Portable 15.6", Bounds = new Rectangle(-1920, 0, 1920, 1080), ScalePercent = 100, RefreshRate = 60, Backend = MonitorBackend.DdcCi, Brightness = new FeatureRange(60, 100) },
             new MonitorInfo { Id = "SAMPLE\\3", Name = "Generic PnP Monitor", Bounds = new Rectangle(3840, 0, 2560, 1440), ScalePercent = 125, RefreshRate = 60, Backend = MonitorBackend.None }
         };
+        monitors[0].Resolutions = new List<Size> { new Size(3840, 2160), new Size(2560, 1440), new Size(1920, 1080) };
+        monitors[1].Resolutions = new List<Size> { new Size(1920, 1080), new Size(1280, 720) };
         int[][] gains = { new[] { 45, 50, 50 }, new[] { 50, 50, 43 } };
         for (int monitor = 0; monitor < 2; monitor++)
             for (int channel = 0; channel < 3; channel++)

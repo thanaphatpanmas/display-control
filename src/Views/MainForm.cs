@@ -9,10 +9,11 @@ enum MainPage
     Overview,
     Monitor,
     Sync,
+    Presets,
     Settings
 }
 
-// The app window: a navigation pane (Overview, one entry per display, Sync displays, Settings) and one page at a time on
+// The app window: a navigation pane (Overview, one entry per display, Presets, Sync displays, Settings) and one page at a time on
 // the right; it opens on the Overview. Closing it only closes the window; the app keeps running in the tray.
 class MainForm : ThemedForm
 {
@@ -27,6 +28,7 @@ class MainForm : ThemedForm
     readonly Label errorLabel = TextLabels.Note(string.Empty);
     ThemedButton overviewButton;
     ThemedButton syncButton;
+    ThemedButton presetsButton;
     ThemedButton settingsButton;
     MainPage currentPage;
     string selectedId;
@@ -79,6 +81,11 @@ class MainForm : ThemedForm
     public void ShowSyncPage()
     {
         ShowPage(MainPage.Sync);
+    }
+
+    public void ShowPresetsPage()
+    {
+        ShowPage(MainPage.Presets);
     }
 
     public void ShowSettingsPage()
@@ -190,7 +197,8 @@ class MainForm : ThemedForm
     {
         ForgetFocusWhileInBackground();
         RebuildNavList();
-        if (currentPage == MainPage.Settings) UpdateNavSelection(); // don't rebuild the page the user may be editing
+        // Don't rebuild a page the user may be editing; the Presets page refreshes itself while its editor is closed.
+        if (currentPage == MainPage.Settings || currentPage == MainPage.Presets) UpdateNavSelection();
         else ShowPage(currentPage);
     }
 
@@ -214,8 +222,9 @@ class MainForm : ThemedForm
             string id = monitor.Id;
             monitorButtons[id] = AddNavButton(navList.Controls, Glyphs.Monitor, monitor.Name, DockStyle.None, delegate { ShowMonitor(id); });
         }
+        presetsButton = AddNavButton(navList.Controls, Glyphs.Layers, Loc.T("preset.title"), DockStyle.None, delegate { ShowPresetsPage(); });
+        presetsButton.Margin = new Padding(0, DisplayScale.Scale(monitors.Count > 0 ? 12 : 0), 0, DisplayScale.Scale(2));
         syncButton = AddNavButton(navList.Controls, Glyphs.Sync, Loc.T("main.sync"), DockStyle.None, delegate { ShowSyncPage(); });
-        syncButton.Margin = new Padding(0, DisplayScale.Scale(monitors.Count > 0 ? 12 : 0), 0, 0);
         navList.ResumeLayout(true);
     }
 
@@ -243,6 +252,7 @@ class MainForm : ThemedForm
             entry.Value.IsSelected = currentPage == MainPage.Monitor && entry.Key == selectedId;
         if (overviewButton != null) overviewButton.IsSelected = currentPage == MainPage.Overview;
         if (syncButton != null) syncButton.IsSelected = currentPage == MainPage.Sync;
+        if (presetsButton != null) presetsButton.IsSelected = currentPage == MainPage.Presets;
         settingsButton.IsSelected = currentPage == MainPage.Settings;
     }
 
@@ -254,6 +264,8 @@ class MainForm : ThemedForm
                 return new OverviewPage(service, ShowMonitor);
             case MainPage.Sync:
                 return new SyncPage(service);
+            case MainPage.Presets:
+                return new PresetsPage(service, () => host.Settings.LightsShortcut);
             case MainPage.Settings:
                 return new SettingsPage(host.Settings, host.ApplySettings, host.CheckForUpdates);
             default:

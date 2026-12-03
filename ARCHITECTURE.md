@@ -2,7 +2,7 @@
 
 > **Last updated:** 2026-12-03
 
-Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon to open the main window and right-click it for quick display controls. The main window has a page per monitor (picture, colour, estimated brightness, details), Sync displays and Settings.
+Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon to open the main window and right-click it for quick display controls. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
 
 - Language/runtime: C# 5 on .NET Framework 4.x (WinForms), compiled with the `csc.exe` that ships with Windows — nothing to install. C# 6+ syntax (`?.`, `$""`, `=>` members) is unavailable with this compiler.
 - UI: Windows 11 (Fluent) look drawn by the app's own controls in `Ui/`, following the Windows light/dark setting and accent colour. The visual rules shared with the author's other apps are in [DESIGN.md](DESIGN.md).
@@ -20,6 +20,7 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | Sync brightness: match points, followers move along the curve through them | `Monitors/SyncProfile` (mapping) + `MonitorService.Set` (applies it) + `Views/SyncPage` (calibration UI) |
 | Locks per monitor and setting | `Monitors/FeatureLocks` + `MonitorService.SetWithoutSync` (refuses) + `Views/FeatureControl` (disables) |
 | Light on/off and its global shortcut | `MonitorService.SetLight` / `ToggleAllLights` (brightness 0, remembered level) + `Common/GlobalHotkey` (`RegisterHotKey`) |
+| Presets: which displays are on (leave as is, extend, duplicate, only one), a resolution per display and the light, applied in one go from the tray panel (buttons that share the width, up to 4 a row), with the preset in use marked there and on the page, a shortcut per preset or the Presets page (a list whose rows have Apply, a More menu with edit, move up/down and delete, and a chevron that shows details; Add and Edit open an editor with Save and Cancel) | `Monitors/DisplayPreset` (what a preset holds) + `Monitors/DisplayLayout` (`SetDisplayConfig`, `ChangeDisplaySettingsEx`) + `MonitorService.ApplyPreset` + `Views/PresetsPage` + `TrayPanel` (a button per preset) + `TrayApplicationContext.RegisterPresetShortcuts` |
 | Test patterns on every display for matching by eye | `Views/MatchSession` (one window per monitor, shared pattern) + `Views/MatchPatternForm` (pattern + that monitor's controls) |
 | Model and reported luminance from the EDID | `Monitors/EdidInfo` (reads `HKLM\SYSTEM\CurrentControlSet\Enum\<id>\Device Parameters\EDID`) |
 | "≈ nits" estimates, peak override, estimated match points | `Monitors/Luminance` + `FeatureControl` (label) + `MainForm` (Estimated brightness section) |
@@ -70,6 +71,8 @@ A DDC/CI call goes over the display cable and takes tens of milliseconds, far sl
 
 **Locks and lights.** A lock (`FeatureLocks`, per monitor id and feature) makes `SetWithoutSync` ignore the change and disables the control. Switching a light off stores the current brightness in `LightsOff` and writes 0; on writes the stored level back. Both go around the lock on purpose, so a locked level is exactly what the light returns to. Raising the brightness by hand while a light is off forgets the stored level.
 
+**Presets.** `ApplyPreset` hands the arrangement to the worker, like any other hardware call. There `DisplayLayout.Apply` asks Windows for it: Extend and Duplicate are Windows' own topologies; "only one display" supplies a single path to that display and lets Windows fill in its modes from what it remembers for that display alone. Then each display that is on gets the preset's resolution for it (all of them with Leave as is and Extend, the one left on with "only", none with Duplicate, where Windows picks a resolution every display offers), set with `CDS_UPDATEREGISTRY`, which Windows saves for the current arrangement only, so going back to Extend also brings back the resolutions and positions it had. The worker waits 2 s for the displays to settle (some don't answer DDC/CI at once), refreshes, and only then, on the UI thread, switches the lights of the displays that are on now. A preset that leaves the displays and resolutions as they are only switches the lights, at once. The lights are switched even when Windows refuses the arrangement; the refusal is shown as a notification. A preset asked for while another waits replaces it. Monitor ids come from the same device interface names in both APIs, so a preset finds its display by `MonitorInfo.Id`. Which preset is in use is worked out from the displays that are on, not remembered (`DisplayPreset.IsInUse`: the arrangement, where mirrored displays share their bounds, each resolution and the lights), so it stays right after a change made in Windows or a restart; when several match, `MonitorService.ActivePreset` prefers the one applied last.
+
 **Estimated nits.** Monitors don't report how much light a brightness level gives. `EdidInfo` reads the CTA-861 HDR static metadata block (peak = 50·2^(CV/32) nits, black = peak·(CV/255)²/100), which HDR-capable monitors include; the user can override the peak per monitor. `Luminance` then assumes a straight line from black at 0 to the peak at the maximum. "Start from estimates" writes two brightness match points from that line (all at 0; the dimmest monitor's peak), so sync follows the estimates until the user saves better points by eye. Contrast has no physical scale, so it gets no estimate.
 
 Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM77F0#…#{guid}` vs `DISPLAY\GSM77F0\…_0`); `MonitorIds` reduces both to one id, which is how a monitor gets its friendly name and how a laptop panel is matched to its WMI brightness control.
@@ -104,6 +107,8 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   ├── MonitorIds.cs               # One id from either a Win32 interface name or a WMI instance name
 │   │   ├── LatestValueQueue.cs         # Pending writes that keep only the newest value per key
 │   │   ├── SyncProfile.cs              # Brightness sync on/off and match points; maps a leader's level to each follower's
+│   │   ├── DisplayPreset.cs            # A named preset (+ PresetLayout, PresetLight): displays on, a resolution per display (PresetResolution), light, shortcut
+│   │   ├── DisplayLayout.cs            # Windows display configuration: extend, duplicate, only one display, resolution; lists a display's resolutions
 │   │   ├── FeatureLocks.cs             # Which settings are locked on which monitor
 │   │   ├── EdidInfo.cs                 # EDID parser: maker, product, model name, year, HDR peak/black luminance
 │   │   └── Luminance.cs                # Peak overrides; level ↔ estimated nits; estimated match points
@@ -117,6 +122,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   ├── InputFrame.cs               # Rounded text-field frame with the accent underline around a borderless TextBox
 │   │   ├── NumberBox.cs                # Digits-only box with a range; arrow keys step by 1, the wheel never changes it
 │   │   ├── ThemedComboBox.cs           # Drop-down list painted in the theme; the wheel scrolls the page unless it is open
+│   │   ├── ThemedMenu.cs               # Context menu in the Windows 11 style with icon glyphs (the Presets rows' More menu)
 │   │   ├── StackPanel.cs               # Scrolling column for pages
 │   │   ├── SettingCard.cs              # One settings row: icon, title, description, editor on the right
 │   │   ├── CardPanel.cs                # Rounded card that hosts other controls
@@ -127,10 +133,11 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Views/                          # Windows and controls that show monitors
 │   │   ├── UnitSlider.cs               # Owner-drawn slider: 1 unit per arrow key, 10 per page key, ignores the wheel, accessible value
 │   │   ├── FeatureControl.cs           # − slider + value box for one monitor feature; follows changes from other windows
-│   │   ├── TrayPanel.cs                # Right-click tray panel (light switches, Overview sliders, app commands) and the menu that hosts it
-│   │   ├── MainForm.cs                 # App window: navigation pane (Overview, displays, Sync, Settings) and the display page (light, picture, colour, estimated brightness, details)
+│   │   ├── TrayPanel.cs                # Right-click tray panel (preset buttons, light switches, Overview sliders, app commands) and the menu that hosts it
+│   │   ├── MainForm.cs                 # App window: navigation pane (Overview, displays, Presets, Sync, Settings) and the display page (light, picture, colour, estimated brightness, details)
 │   │   ├── IMainWindowHost.cs          # What the app window needs from the running app (implemented by TrayApplicationContext)
 │   │   ├── SyncPage.cs                 # Brightness sync in three steps: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
+│   │   ├── PresetsPage.cs              # List of presets (Apply, More menu, details) and the editor that saves with Save
 │   │   ├── OverviewPage.cs             # Every monitor with its light switch and the chosen sliders; the choice also drives the tray panel
 │   │   ├── FeatureCards.cs             # Slider cards and "Lock all" section headers shared by the Overview and a display's page
 │   │   ├── LightSwitch.cs              # Light on/off switch for one monitor
@@ -193,7 +200,9 @@ Where the tool reads, writes or registers anything once it is running. This is t
 └── Display Control\
     ├── settings.ini                    # Key=Value lines: Language; Sync.Brightness=True|False; one SyncPoint.Brightness=<monitor id>:<level>|… line per match point;
                                         # Lock.<monitor id>=<Feature>,…; Overview=<Feature>,…; LightOff.<monitor id>=<level>; LightsShortcut=<Keys value, 0 = none>;
-                                        # PeakNits.<monitor id>=<nits> for each peak the user entered.
+                                        # PeakNits.<monitor id>=<nits> for each peak the user entered;
+                                        # one Preset=<layout>|<light>|<resolutions>|<shortcut>|<monitor id>|<monitor name>|<name> line per preset (at most 8);
+                                        # <resolutions> is <width>x<height>@<monitor id>@<monitor name> per display, joined by ;.
                                         # Written when a setting or sync changes; unreadable lines (or points) are dropped, sync without points stays off
     └── crash.log                       # Written only after an unexpected error (time, version, Windows version, stack trace);
                                         # started afresh once it passes 256 KB; never sent anywhere
@@ -230,7 +239,8 @@ Windows session/
 
 | Touches | How |
 | --- | --- |
-| Monitors | Reads brightness/contrast on every refresh (app start, opening the tray panel, Refresh/F5). Writes only when the user moves a control, and only the value chosen. Values live in the monitor and stay after the app exits |
+| Monitors | Reads brightness/contrast and the resolutions each display offers on every refresh (app start, opening the tray panel, Refresh/F5). Writes only when the user moves a control or applies a preset, and only the values chosen. Values live in the monitor and stay after the app exits |
+| Display arrangement | Only when a preset that changes the displays is applied: which displays are on and their resolutions, through `SetDisplayConfig` and `ChangeDisplaySettingsEx`. Windows saves them in its own display configuration (as it does for Settings → Display), and they stay after the app exits |
 | Windows services | WMI `root\WMI` (monitor names; built-in panel brightness) |
 | Registry (read only) | `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\…\Device Parameters\EDID` on every refresh |
 | Network | Only when the user clicks **Check for Updates**: one HTTPS GET to `api.github.com/repos/thanaphatpanmas/display-control/releases/latest`. If an installed copy accepts the update, it downloads `SHA256SUMS.txt` and the installer from this repository's release (redirected to GitHub's download host over HTTPS) and runs it with `/UPDATE=1`; a portable copy opens the release page instead |
@@ -255,6 +265,8 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 - **Contrast is external-only.** Built-in laptop panels expose brightness through WMI but no contrast.
 - **Values are re-read, not watched.** Changes made with the monitor's buttons show up on the next refresh (opening the tray panel does one).
 - **Mirrored outputs** share one Windows monitor handle; they are matched to their physical monitors by order.
+- **The Presets editor saves with a button.** DESIGN.md applies changes at once; a preset is a set of linked choices (displays and their resolutions, a shortcut that must not clash) used as one, so it is edited on a copy and stored by Save, which checks the name and shortcut first. Delete asks first, as DESIGN.md asks before deleting user data.
+- **Presets don't switch monitors off.** "Only one display" stops the signal to the others, which then go to sleep on their own; the light of a preset is brightness 0, like the light switch. Under Microsoft Remote Desktop, Windows shows a virtual display, so presets matter for remote tools that capture the real screen (RustDesk, Parsec, AnyDesk and the like).
 - **Sizes use the system DPI** (`GetDpiForSystem`); windows don't re-layout when dragged to a monitor with another scale.
 - Requires Windows 10 1703 or later (per-monitor v2 DPI awareness, declared in `assets/DisplayControl.manifest`).
 - **Unhandled errors** on the UI thread are logged and shown, and the app keeps running; errors on other threads are logged and shown before the process ends.
@@ -266,9 +278,9 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 .\build.ps1 -Test
 ```
 
-Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and locks and light on/off (including sync skipping them and the shortcut toggling all), rendering of the app window (Overview, display pages scrolled screen by screen, locked sliders, the Sync page, Settings), every test pattern, the tray panel and the tray icon in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
+Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and locks and light on/off (including sync skipping them and the shortcut toggling all), presets (settings round-trip and repair, lights-only presets, the Presets page (list, order, details, editor choices, Save and Cancel, shortcut clashes), a read-only check that the display configuration names displays by the same ids), rendering of the app window (Overview, display pages scrolled screen by screen, locked sliders, the Sync page, Presets, Settings), every test pattern, the tray panel and the tray icon in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
 
-Not covered automatically: actual brightness/contrast writes to a monitor, clicking through the app window, the tray click and focus behaviour, the global lights shortcut, Start when Windows starts, the live update request (exercised by hand against a real release: download + checksum, and the installer's update mode with UAC) and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
+Not covered automatically: actual brightness/contrast writes to a monitor, applying a preset that changes the displays or the resolution (it would change the real displays), the preset shortcuts, clicking through the app window, the tray click and focus behaviour, the global lights shortcut, Start when Windows starts, the live update request (exercised by hand against a real release: download + checksum, and the installer's update mode with UAC) and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
 
 ## Build
 
