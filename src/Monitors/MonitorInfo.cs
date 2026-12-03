@@ -49,6 +49,7 @@ class MonitorInfo
     public int RotationDegrees { get; set; }
     public MonitorBackend Backend { get; set; }
     public EdidInfo Edid { get; set; } // null when Windows has none for this monitor
+    public bool CanPowerOff { get; set; } // answers the MCCS power mode over DDC/CI, so its light can switch the display off
 
     public FeatureRange Brightness
     {

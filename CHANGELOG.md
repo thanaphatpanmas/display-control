@@ -2,6 +2,10 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [Unreleased]
+
+- **Light off switches the display off** where the monitor allows it over DDC/CI (its power mode), so the backlight goes dark and stops using power, as on a Mac. Light on wakes it and brings back its brightness. These displays no longer get the black cover, so a remote-desktop session still sees their screen. Monitors that can't be switched off keep brightness 0 and the black cover
+
 ## [1.4.2] - 2026-12-03
 
 - Right-clicking the tray icon while the app window is open no longer closes the tray panel and brings the window to the front

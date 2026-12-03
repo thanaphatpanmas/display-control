@@ -179,10 +179,11 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         UpdateBlackouts();
     }
 
-    // One black cover per connected display whose light is off; covers of displays that came back on or left go away.
+    // One black cover per display whose light is off and that can't be switched off; covers of displays that came back
+    // on or left go away. A switched-off display gets none, so a remote session still sees its desktop.
     void UpdateBlackouts()
     {
-        var dark = service.Monitors.Where(m => !service.IsLightOn(m.Id)).ToDictionary(m => m.Id, m => m.Bounds);
+        var dark = service.MonitorsToCover.ToDictionary(m => m.Id, m => m.Bounds);
         foreach (string id in blackouts.Keys.Where(id => !dark.ContainsKey(id)).ToList())
         {
             blackouts[id].Dispose();

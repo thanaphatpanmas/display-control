@@ -103,7 +103,7 @@ static class Loc
         new[] { "lock.lockOne", "Lock {0}", "ล็อก{0}" },
         new[] { "lock.unlockOne", "Unlock {0}", "ปลดล็อก{0}" },
         new[] { "light.title", "Light", "ไฟหน้าจอ" },
-        new[] { "light.hint", "Off turns the display black at brightness 0; on brings back the brightness it had", "ปิดคือทำให้จอดำสนิทที่ความสว่าง 0 เปิดคือกลับไปที่ความสว่างเดิม" },
+        new[] { "light.hint", "Off switches the display off (black if it can't); on brings back its brightness", "ปิดคือสั่งปิดจอ (จอดำแทนถ้าสั่งปิดไม่ได้) เปิดคือกลับไปที่ความสว่างเดิม" },
         new[] { "light.named", "Light — {0}", "ไฟหน้าจอ — {0}" },
         new[] { "light.offTooltip", "Light off: {0}", "ปิดไฟ: {0}" },
         new[] { "shortcut.title", "Keyboard shortcut", "คีย์ลัด" },

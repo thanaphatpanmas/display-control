@@ -14,7 +14,7 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 - **Colour (RGB)**: the red, green and blue gains of monitors that offer them, to make whites look the same tint on every screen
 - **One unit at a time**: arrow keys move a slider by 1 (the mouse wheel never does), `−`/`+` buttons step by 1, `Page Up`/`Page Down` by 10, or type the exact number
 - **Overview**: every display on one page with the sliders you pick (brightness by default; contrast and colour can be added); the tray panel shows the same ones
-- **Light on/off**: switch a display's light off (brightness 0) and back on to the brightness it had, per display or all at once with `Ctrl + Alt + L` (changeable in Settings). The tray icon's screen goes dark while a light is off
+- **Light on/off**: switch a display off (or black at brightness 0, if the monitor can't be switched off over DDC/CI) and back on to the brightness it had, per display or all at once with `Ctrl + Alt + L` (changeable in Settings). The tray icon's screen goes dark while a light is off
 - **Locks**: lock a single slider, or every setting in a section, so it can't be changed by accident and sync leaves it alone
 - **Sync brightness**: match your monitors by eye at a few levels (say dark, middle, bright), save each as a match point, and from then on moving any monitor's brightness moves the others so they keep looking the same
 - **Estimated nits**: "≈ 118 nits" next to each brightness slider, from the peak brightness the monitor reports (HDR data in its EDID) or one you enter from its spec sheet. It is an estimate, not a measurement; **Start from estimates** on the Sync page turns it into match points you can then refine by eye
