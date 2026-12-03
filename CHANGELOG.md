@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-03
 
 - **Presets**: save a set of display changes under a name and apply it in one click from the tray panel (whose buttons share its width and mark the preset in use), its own keyboard shortcut or the new Presets page, which lists them in the order you choose (the tray panel follows it; open a row for its details) and edits one at a time with Save and Cancel. A preset can switch the displays to Extend, Duplicate or only one display, set the resolution of each display, with Extend too (for example 3840 × 2160 → 1920 × 1080), and switch the light off or on. For remote access: "Remote" = only one display, 1920 × 1080, light off; "Home" = Extend, light on. Windows remembers each arrangement, so Extend brings back the positions and resolutions you had
 
