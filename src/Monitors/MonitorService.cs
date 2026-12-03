@@ -18,10 +18,6 @@ class MonitorService : IDisposable
         { MonitorFeature.GreenGain, 0x18 },
         { MonitorFeature.BlueGain, 0x1A }
     };
-    // MCCS power mode. 4 is the power-management off that a later 1 wakes; 5, the power button's off, often needs the button.
-    const byte PowerModeCode = 0xD6;
-    const int PowerOn = 1;
-    const int PowerOff = 4;
     const int StopTimeoutMilliseconds = 2000;
 
     class Control
@@ -34,8 +30,7 @@ class MonitorService : IDisposable
 
     readonly SynchronizationContext uiContext;
     readonly object gate = new object();
-    // A null feature is the power mode; it shares the queue so power and brightness reach a monitor in the order asked.
-    readonly LatestValueQueue<Tuple<string, MonitorFeature?>> pendingWrites = new LatestValueQueue<Tuple<string, MonitorFeature?>>();
+    readonly LatestValueQueue<Tuple<string, MonitorFeature>> pendingWrites = new LatestValueQueue<Tuple<string, MonitorFeature>>();
     Thread worker;
     bool refreshRequested;
     bool stopping;
@@ -90,9 +85,8 @@ class MonitorService : IDisposable
         return LightsOff == null || !LightsOff.ContainsKey(id);
     }
 
-    // Off: remembers the brightness, sets it to 0 and, where the monitor can, switches it off. On: switches it back on and
-    // puts the remembered brightness back. Only this monitor moves, even with sync on. A locked brightness can still be
-    // switched off: the lock keeps the level the light returns to.
+    // Off: remembers the brightness and sets it to 0. On: puts the remembered brightness back. Only this monitor moves,
+    // even with sync on. A locked brightness can still be switched off: the lock keeps the level the light returns to.
     public void SetLight(string id, bool on)
     {
         MonitorInfo monitor = Monitors.FirstOrDefault(m => m.Id == id);
@@ -101,7 +95,6 @@ class MonitorService : IDisposable
         {
             int level = LightsOff[id];
             LightsOff.Remove(id);
-            if (monitor.CanPowerOff) QueueWrite(id, null, PowerOn);
             // A light switched off while already at 0 has nothing to go back to; half brightness is visible but not glaring.
             Write(id, MonitorFeature.Brightness, level > 0 ? Math.Min(level, monitor.Brightness.Maximum) : monitor.Brightness.Maximum / 2);
         }
@@ -109,15 +102,8 @@ class MonitorService : IDisposable
         {
             LightsOff[id] = monitor.Brightness.Current;
             Write(id, MonitorFeature.Brightness, 0);
-            if (monitor.CanPowerOff) QueueWrite(id, null, PowerOff);
         }
         NotifySettingsChanged();
-    }
-
-    // Displays whose light is off but that can't be switched off: a black cover hides what brightness 0 still shows.
-    public IEnumerable<MonitorInfo> MonitorsToCover
-    {
-        get { return Monitors.Where(m => !IsLightOn(m.Id) && !m.CanPowerOff); }
     }
 
     // The shortcut: if any light is on, all go off; otherwise all come back.
@@ -185,11 +171,7 @@ class MonitorService : IDisposable
         if (IsLocked(id, feature)) return;
         // Raising the brightness by hand switches the light back on; the remembered level is no longer wanted.
         bool lightCameOn = feature == MonitorFeature.Brightness && value > 0 && !IsLightOn(id);
-        if (lightCameOn)
-        {
-            LightsOff.Remove(id);
-            if (monitor.CanPowerOff) QueueWrite(id, null, PowerOn);
-        }
+        if (lightCameOn) LightsOff.Remove(id);
         Write(id, feature, value);
         if (lightCameOn) NotifySettingsChanged();
     }
@@ -198,18 +180,13 @@ class MonitorService : IDisposable
     void Write(string id, MonitorFeature feature, int value)
     {
         Monitors.First(m => m.Id == id).GetFeature(feature).Current = value;
-        QueueWrite(id, feature, value);
-        if (ValueChanged != null) ValueChanged(id, feature, value);
-    }
-
-    void QueueWrite(string id, MonitorFeature? feature, int value)
-    {
         lock (gate)
         {
             pendingWrites.Put(Tuple.Create(id, feature), value);
             EnsureWorker();
             Monitor.Pulse(gate);
         }
+        if (ValueChanged != null) ValueChanged(id, feature, value);
     }
 
     public void Dispose()
@@ -236,7 +213,7 @@ class MonitorService : IDisposable
         while (true)
         {
             bool refresh = false;
-            Tuple<string, MonitorFeature?> key = null;
+            Tuple<string, MonitorFeature> key = null;
             int value = 0;
             lock (gate)
             {
@@ -254,8 +231,7 @@ class MonitorService : IDisposable
             }
 
             if (refresh) RunRefresh();
-            else if (key.Item2.HasValue) RunWrite(key.Item1, key.Item2.Value, value);
-            else RunPowerWrite(key.Item1, value);
+            else RunWrite(key.Item1, key.Item2, value);
         }
         ReleaseHandles();
     }
@@ -308,15 +284,6 @@ class MonitorService : IDisposable
             }
         }
         if (error != null) Post(delegate { if (WriteFailed != null) WriteFailed(id, feature, error); });
-    }
-
-    // Power is part of the light, which is brightness to the user, so a refusal is reported as one.
-    void RunPowerWrite(string id, int mode)
-    {
-        Control control;
-        if (controls.TryGetValue(id, out control) && control.Backend == MonitorBackend.DdcCi && NativeMethods.SetVCPFeature(control.PhysicalHandle, PowerModeCode, (uint)mode)) return;
-        string error = mode == PowerOff ? "the monitor did not switch off (DDC/CI)" : "the monitor did not switch on (DDC/CI)";
-        Post(delegate { if (WriteFailed != null) WriteFailed(id, MonitorFeature.Brightness, error); });
     }
 
     List<MonitorInfo> ReadMonitors()
@@ -380,9 +347,6 @@ class MonitorService : IDisposable
             control.Maximums[feature] = (int)maximum;
         }
         if (control.Maximums.Count == 0) return;
-        int powerType;
-        uint powerMode, powerMaximum;
-        monitor.CanPowerOff = NativeMethods.GetVCPFeatureAndVCPFeatureReply(handle, PowerModeCode, out powerType, out powerMode, out powerMaximum);
         monitor.Backend = MonitorBackend.DdcCi;
         controls[monitor.Id] = control;
     }

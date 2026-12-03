@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -19,7 +18,6 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     readonly System.Drawing.Icon appIcon = TrayIcons.CreateAppIcon();
     readonly System.Drawing.Icon lightsOffIcon = TrayIcons.CreateAppIcon(true);
     readonly GlobalHotkey lightsHotkey = new GlobalHotkey();
-    readonly Dictionary<string, BlackoutForm> blackouts = new Dictionary<string, BlackoutForm>();
     AppSettings settings;
     ContextMenuStrip trayMenu;
     TrayPanel trayPanel; // created when the menu first opens
@@ -59,7 +57,6 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         lightsHotkey.Dispose();
         if (mainForm != null) mainForm.Dispose();
         trayMenu.Dispose();
-        foreach (BlackoutForm blackout in blackouts.Values) blackout.Dispose();
         service.Dispose();
         appIcon.Dispose();
         lightsOffIcon.Dispose();
@@ -176,34 +173,6 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         string text = off.Length > 0 ? TrayTitle + "\n" + string.Format(Loc.T("light.offTooltip"), string.Join(", ", off)) : TrayTitle;
         // NotifyIcon.Text is limited to 63 characters.
         trayIcon.Text = text.Length > 63 ? text.Substring(0, 62) + "…" : text;
-        UpdateBlackouts();
-    }
-
-    // One black cover per display whose light is off and that can't be switched off; covers of displays that came back
-    // on or left go away. A switched-off display gets none, so a remote session still sees its desktop.
-    void UpdateBlackouts()
-    {
-        var dark = service.MonitorsToCover.ToDictionary(m => m.Id, m => m.Bounds);
-        foreach (string id in blackouts.Keys.Where(id => !dark.ContainsKey(id)).ToList())
-        {
-            blackouts[id].Dispose();
-            blackouts.Remove(id);
-        }
-        foreach (KeyValuePair<string, Rectangle> display in dark)
-        {
-            BlackoutForm blackout;
-            if (blackouts.TryGetValue(display.Key, out blackout))
-            {
-                blackout.Bounds = display.Value;
-                continue;
-            }
-            blackout = new BlackoutForm(display.Value);
-            blackouts[display.Key] = blackout;
-            blackout.Show();
-            blackout.Bounds = display.Value; // Show can move a new window; put it back over its display
-        }
-        // The panel that switched a light off stays usable above the cover.
-        if (dark.Count > 0 && trayMenu.Visible) trayMenu.BringToFront();
     }
 
     void OpenSettings()

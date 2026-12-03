@@ -16,7 +16,7 @@
 
 ## [ARCHITECTURE.md](../ARCHITECTURE.md) — โครงสร้างของแอป
 
-- [Features](../ARCHITECTURE.md#features): ฟีเจอร์ทั้งหมดและไฟล์ที่ทำแต่ละอย่าง: ปรับภาพ สี ความสว่างโดยประมาณ, Sync displays, ล็อกค่า, ปิดไฟจอ (สั่งปิดจอผ่าน DDC/CI `0xD6` ถ้าจอรองรับ ไม่งั้นใช้ black cover) และ Check for Updates แบบติดตั้งในแอป
+- [Features](../ARCHITECTURE.md#features): ฟีเจอร์ทั้งหมดและไฟล์ที่ทำแต่ละอย่าง: ปรับภาพ สี ความสว่างโดยประมาณ, Sync displays, ล็อกค่า, ปิดไฟจอ (ความสว่าง 0) และ Check for Updates แบบติดตั้งในแอป
 - [Notification area](../ARCHITECTURE.md#notification-area): คลิกซ้ายเปิดหน้าต่างหลัก คลิกขวาเปิดเมนูแบบ `ContextMenuStrip` ที่ Windows เปิดปิดให้เอง
 - [Data flow](../ARCHITECTURE.md#data-flow): การอ่าน/เขียนค่าจอผ่าน worker thread ของ `MonitorService` และการส่งผลกลับมาที่ UI
 - [Directory placement patterns](../ARCHITECTURE.md#directory-placement-patterns): ผังไฟล์ทั้งหมด ทิศทาง dependency และที่วางไฟล์ใหม่

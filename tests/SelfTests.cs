@@ -64,7 +64,6 @@ static class SelfTests
         Run("Monitor service rules", TestMonitorServiceRules);
         Run("Connected monitors (read only)", TestConnectedMonitors);
         Run("Display scale", TestDisplayScale);
-        Run("Light off cover", TestBlackout);
         Run("Rendered forms", TestRenderedForms);
 
         Console.WriteLine();
@@ -485,39 +484,6 @@ static class SelfTests
             service.ToggleAllLights();
             Check(service.LightsOff.Count == 0 && service.Monitors[0].Brightness.Current == 50, "a light that was already off comes back at the level it had");
         }
-
-        // A display that answers the power mode is switched off after brightness 0 and woken before the brightness returns.
-        // The service is stopped, so no worker takes the writes and their order can be read back.
-        using (var service = new MonitorService())
-        {
-            List<MonitorInfo> monitors = SampleMonitors();
-            monitors[1].CanPowerOff = true;
-            SetMonitors(service, monitors);
-            service.LightsOff = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            service.Dispose();
-
-            service.SetLight("SAMPLE\\1", false);
-            service.SetLight("SAMPLE\\2", false);
-            Check(TakePendingWrites(service).SequenceEqual(new[] { "SAMPLE\\1 Brightness=0", "SAMPLE\\2 Brightness=0", "SAMPLE\\2 Power=4" }), "off writes brightness 0, then switches off only the display that can be");
-            Check(service.MonitorsToCover.Select(m => m.Id).SequenceEqual(new[] { "SAMPLE\\1" }), "only the display that can't be switched off gets the black cover");
-            service.SetLight("SAMPLE\\2", true);
-            Check(TakePendingWrites(service).SequenceEqual(new[] { "SAMPLE\\2 Power=1", "SAMPLE\\2 Brightness=60" }), "on wakes the display before restoring 60");
-            service.SetLight("SAMPLE\\2", false);
-            TakePendingWrites(service);
-            service.Set("SAMPLE\\2", MonitorFeature.Brightness, 30);
-            Check(TakePendingWrites(service).SequenceEqual(new[] { "SAMPLE\\2 Power=1", "SAMPLE\\2 Brightness=30" }), "raising the brightness by hand wakes the display first");
-        }
-    }
-
-    static List<string> TakePendingWrites(MonitorService service)
-    {
-        var queue = (LatestValueQueue<Tuple<string, MonitorFeature?>>)typeof(MonitorService)
-            .GetField("pendingWrites", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(service);
-        var writes = new List<string>();
-        Tuple<string, MonitorFeature?> key;
-        int value;
-        while (queue.TryTake(out key, out value)) writes.Add(key.Item1 + " " + (key.Item2.HasValue ? key.Item2.Value.ToString() : "Power") + "=" + value);
-        return writes;
     }
 
     // Reads the real monitors without changing anything. CI machines usually have none that answer DDC/CI.
@@ -577,29 +543,6 @@ static class SelfTests
         finally
         {
             DisplayScale.UseDpi((uint)Math.Round(original * 96));
-        }
-    }
-
-    static void TestBlackout()
-    {
-        Rectangle area = Screen.PrimaryScreen.WorkingArea;
-        var bounds = new Rectangle(area.Left + 40, area.Top + 40, 60, 60);
-        using (var blackout = new BlackoutForm(bounds))
-        {
-            blackout.Show();
-            blackout.Bounds = bounds;
-            Application.DoEvents();
-            DwmFlush();
-            Check(blackout.Bounds == bounds && blackout.TopMost, "the cover sits over its display, on top");
-            Check(Form.ActiveForm != blackout, "the cover doesn't take the focus");
-            var center = new System.Drawing.Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-            Check(NativeMethods.WindowFromPoint(new NativeMethods.NativePoint { X = center.X, Y = center.Y }) != blackout.Handle, "clicks go through the cover");
-            using (var pixel = new Bitmap(1, 1))
-            {
-                using (Graphics graphics = Graphics.FromImage(pixel)) graphics.CopyFromScreen(center, new System.Drawing.Point(0, 0), new Size(1, 1));
-                Color color = pixel.GetPixel(0, 0);
-                Check(color.R == 0 && color.G == 0 && color.B == 0, "the cover shows solid black");
-            }
         }
     }
 
