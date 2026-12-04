@@ -28,6 +28,7 @@ class TrayDialog : ThemedForm
 
         var body = new StackPanel { Dock = DockStyle.Fill };
         Controls.Add(body);
+        Controls.Add(new Panel { Dock = DockStyle.Top, Height = DisplayScale.Scale(8) });
         Controls.Add(CreateHeader());
         panel = new TrayPanel(service, body.ClientSize.Width);
         panel.CloseRequested += delegate { BeginInvoke(new Action(Close)); };
@@ -46,12 +47,19 @@ class TrayDialog : ThemedForm
     Control CreateHeader()
     {
         int controlHeight = DisplayScale.Scale(ControlHeight);
-        int inset = DisplayScale.Scale(PanelPadding);
-        var header = new Panel { Dock = DockStyle.Top, Height = controlHeight + DisplayScale.Scale(4), Padding = new Padding(inset, 0, inset, 0) };
+        int side = DisplayScale.Scale(PanelPadding);
+        int gapBelow = DisplayScale.Scale(4);
+        var header = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = controlHeight + gapBelow,
+            Padding = new Padding(side, 0, side, gapBelow)
+        };
         var closeButton = new ThemedButton
         {
             Glyph = Glyphs.Close,
             Look = ButtonLook.Subtle,
+            IsIconOnly = true,
             AccessibleName = Loc.T("tray.close"),
             Size = new Size(controlHeight, controlHeight),
             Dock = DockStyle.Right

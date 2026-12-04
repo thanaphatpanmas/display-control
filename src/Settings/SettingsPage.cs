@@ -13,7 +13,7 @@ class SettingsPage : StackPanel
     readonly Action<AppSettings> apply;
     readonly ThemedComboBox languageBox = new ThemedComboBox();
     readonly ThemedComboBox themeBox = new ThemedComboBox();
-    readonly ThemedComboBox leftClickBox = new ThemedComboBox();
+    readonly ThemedComboBox leftClickBox = new ThemedComboBox { FitDropDownWidth = true };
     readonly ToggleSwitch startupSwitch = new ToggleSwitch();
     bool isLoading;
 

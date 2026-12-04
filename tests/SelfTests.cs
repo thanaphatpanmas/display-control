@@ -771,6 +771,8 @@ static class SelfTests
                         Check(dialog.Panel.Width == body.ClientSize.Width && FindAll<FeatureControl>(dialog.Panel).All(c => c.Right <= dialog.Panel.Width),
                             "the tray panel fills the window's width, beside the scrollbar when there is one");
                         ThemedButton close = FindAll<ThemedButton>(dialog).Single(b => b.AccessibleName == Loc.T("tray.close"));
+                        Check(close.IsIconOnly && close.Width == DisplayScale.Scale(32) && close.Height == close.Width,
+                            "the close button's hover target is a 32 × 32 square");
                         Point closeCorner = dialog.PointToClient(close.PointToScreen(new Point(close.Width, 0)));
                         Check(closeCorner.X == dialog.ClientSize.Width - DisplayScale.Scale(16) && closeCorner.Y == DisplayScale.Scale(16) && close.Parent.Bottom <= body.Top,
                             "the close button sits at the top right, 16 px in, above the panel");
