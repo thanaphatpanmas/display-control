@@ -160,14 +160,24 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     ContextMenuStrip CreateAppMenu()
     {
         ContextMenuStrip menu = ThemedMenu.Create();
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.open"), Glyphs.Monitor, delegate { ShowMainWindow(); }).Font = Theme.BodyStrong;
-        menu.Items.Add(new ToolStripSeparator());
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.settings"), Glyphs.Settings, delegate { OpenSettings(); });
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.checkUpdates"), Glyphs.Refresh, delegate { CheckForUpdates(); });
-        menu.Items.Add(new ToolStripSeparator());
-        // Exiting disposes the menu, which must not happen inside the click on one of its own items.
-        ThemedMenu.AddItem(menu.Items, Loc.T("menu.exit"), Glyphs.Close, delegate { SynchronizationContext.Current.Post(delegate { ExitThread(); }, null); });
+        ThemedMenu.FitToScale(menu, FillAppMenu);
+        menu.Opening += delegate
+        {
+            if (mainForm == null) DisplayScale.UseDisplayAt(Cursor.Position); // as for the panel menu
+            ThemedMenu.FitToScale(menu, FillAppMenu);
+        };
         return menu;
+    }
+
+    void FillAppMenu(ToolStripItemCollection items)
+    {
+        ThemedMenu.AddItem(items, Loc.T("menu.open"), Glyphs.Monitor, delegate { ShowMainWindow(); }).Font = Theme.BodyStrong;
+        items.Add(new ToolStripSeparator());
+        ThemedMenu.AddItem(items, Loc.T("menu.settings"), Glyphs.Settings, delegate { OpenSettings(); });
+        ThemedMenu.AddItem(items, Loc.T("menu.checkUpdates"), Glyphs.Refresh, delegate { CheckForUpdates(); });
+        items.Add(new ToolStripSeparator());
+        // Exiting disposes the menu, which must not happen inside the click on one of its own items.
+        ThemedMenu.AddItem(items, Loc.T("menu.exit"), Glyphs.Close, delegate { SynchronizationContext.Current.Post(delegate { ExitThread(); }, null); });
     }
 
     // NotifyIcon opens its menu only on a right click; this is the method it uses, so a left click goes the same way

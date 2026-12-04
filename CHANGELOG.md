@@ -2,6 +2,10 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [Unreleased]
+
+- The right-click menu follows the display's scale: after you change the scale in Windows it opens at the new size, without restarting Display Control
+
 ## [1.8.0] - 2026-12-04
 
 - **Left-click opens the quick controls in a window in the centre of the screen**, with a close button at the top right: preset buttons, light switches and sliders. Settings → **When the icon is clicked** shows them as a menu where you click instead
