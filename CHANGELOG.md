@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
-## [Unreleased]
+## [1.8.1] - 2026-12-04
 
 - The right-click menu follows the display's scale: after you change the scale in Windows it opens at the new size, without restarting Display Control
 
