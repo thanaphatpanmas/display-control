@@ -7,11 +7,13 @@ using System.Windows.Forms;
 class SettingsPage : StackPanel
 {
     const int NarrowEditor = 160;
+    const int WideEditor = 260;
 
     readonly AppSettings working;
     readonly Action<AppSettings> apply;
     readonly ThemedComboBox languageBox = new ThemedComboBox();
     readonly ThemedComboBox themeBox = new ThemedComboBox();
+    readonly ThemedComboBox leftClickBox = new ThemedComboBox();
     readonly ToggleSwitch startupSwitch = new ToggleSwitch();
     bool isLoading;
 
@@ -55,6 +57,18 @@ class SettingsPage : StackPanel
             apply(working.Clone());
         };
         AddCard(Glyphs.Palette, "settings.theme", Loc.T("settings.themeHint"), themeBox);
+
+        // Same order as LeftClickAction.
+        leftClickBox.Items.AddRange(new object[] { Loc.T("settings.leftClickDialog"), Loc.T("settings.leftClickMenu") });
+        leftClickBox.Width = DisplayScale.Scale(WideEditor);
+        leftClickBox.SelectedIndex = (int)working.LeftClick;
+        leftClickBox.SelectedIndexChanged += delegate
+        {
+            if (isLoading) return;
+            working.LeftClick = (LeftClickAction)leftClickBox.SelectedIndex;
+            apply(working.Clone());
+        };
+        AddCard(Glyphs.Mouse, "settings.leftClick", Loc.T("settings.leftClickHint"), leftClickBox);
 
         startupSwitch.Checked = StartupRegistration.IsEnabled;
         SettingCard startupCard = AddCard(Glyphs.Power, "settings.startup", Loc.T("settings.startupHint"), startupSwitch);

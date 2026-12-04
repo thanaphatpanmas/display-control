@@ -19,7 +19,7 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 - **Locks**: lock a single slider, or every setting in a section, so it can't be changed by accident and sync leaves it alone
 - **Sync brightness**: match your monitors by eye at a few levels (say dark, middle, bright), save each as a match point, and from then on moving any monitor's brightness moves the others so they keep looking the same
 - **Estimated nits**: "≈ 118 nits" next to each brightness slider, from the peak brightness the monitor reports (HDR data in its EDID) or one you enter from its spec sheet. It is an estimate, not a measurement; **Start from estimates** on the Sync page turns it into match points you can then refine by eye
-- **Quick panel**: click the tray icon for each monitor's light switch and the sliders chosen on the Overview
+- **Quick panel**: left-click the tray icon for the presets, each monitor's light switch and the sliders chosen on the Overview, in a window in the centre of the screen (or a menu where you click, under Settings)
 - **App window**: the Overview, a page per monitor with brightness, contrast, colour, estimated nits and details (resolution, scale, refresh rate, position, rotation), plus Sync displays and Settings
 - **Windows 11 look**: follows your light/dark mode and accent colour
 - **Start with Windows**: starts quietly in the notification area
@@ -27,7 +27,8 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 
 | Where | How |
 | --- | --- |
-| Tray icon, left or right click | Panel with a button per preset, every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
+| Tray icon, left click | Panel with a button per preset, every monitor's light switch and Overview sliders, in a window in the centre of the screen: `Esc` or the close button closes it. Settings → **When the icon is clicked** shows it as a menu where you click instead, which `Esc` or clicking elsewhere closes |
+| Tray icon, right click | Open Display Control · Settings · Check for Updates · Exit |
 | `Ctrl + Alt + L` (anywhere) | Every light off, or back on if any is off. Change it under Settings → Keyboard shortcut |
 | App window | `F5` re-reads the monitors, for example after plugging one in or using its own buttons |
 
@@ -65,7 +66,7 @@ Get-FileHash .\DisplayControl.exe -Algorithm SHA256
 
 ## Update
 
-Click **Check for Updates** in the tray panel or in **Settings → About**. If a new version is out, the installed app downloads it, checks its SHA-256, installs it and starts again. Your settings are kept. (The portable `DisplayControl.exe` opens the download page instead.)
+Click **Check for Updates** in the tray icon's right-click menu or in **Settings → About**. If a new version is out, the installed app downloads it, checks its SHA-256, installs it and starts again. Your settings are kept. (The portable `DisplayControl.exe` opens the download page instead.)
 
 ## Uninstall
 
@@ -111,7 +112,7 @@ Display Control ใช้ปรับความสว่าง คอนทร
 - **ความสว่างโดยประมาณ (nits)**: แสดง "≈ 118 nits" ข้างแถบความสว่าง คำนวณจากค่าสว่างสุดที่จอแจ้งมา (ข้อมูล HDR ใน EDID) หรือค่าจากสเปกที่ใส่เอง เป็นค่าประมาณ ไม่ได้วัดจริง ในหน้าซิงก์กด **เริ่มจากค่าประมาณ** เพื่อสร้างจุดจับคู่จากค่านี้ แล้วค่อยปรับละเอียดด้วยตา
 - **ภาพทดสอบ**: เปิดภาพเดียวกันเต็มจอบนทุกจอเพื่อเทียบด้วยตา (ขาว, เทากลาง, เทาเข้ม, ไล่ระดับเทา, เช็กคอนทราสต์) แต่ละจอมีแผงปรับความสว่าง/คอนทราสต์ของจอนั้นและปุ่มบันทึกจุดจับคู่ กด H ซ่อนแผง, 1–5 เปลี่ยนภาพ, Esc ปิด
 - **ซิงก์ความสว่าง**: จอแต่ละรุ่นสว่างขึ้นไม่เท่ากัน การซิงก์จึงไม่คัดลอกตัวเลข แต่ให้คุณปรับจอให้ดูเท่ากันด้วยตาที่ 2-3 ระดับ (มืด กลาง สว่าง) แล้วบันทึกเป็นจุดจับคู่ จากนั้นปรับความสว่างจอไหน จออื่นจะปรับไปยังระดับที่ดูเท่ากัน ทำตาม 3 ขั้นในหน้า **ซิงก์จอ** ซิงก์เฉพาะความสว่าง
-- คลิกซ้ายหรือขวาที่ไอคอนเพื่อเปิดแผงที่มีปุ่มพรีเซ็ต สวิตช์ไฟ และแถบปรับของทุกจอ กด **เปิด Display Control** ในแผงเพื่อเปิดหน้าต่างโปรแกรม
+- คลิกซ้ายที่ไอคอนเพื่อเปิดแผงที่มีปุ่มพรีเซ็ต สวิตช์ไฟ และแถบปรับของทุกจอ เป็นหน้าต่างกลางหน้าจอที่มีปุ่มปิดมุมขวาบน (เปลี่ยนเป็นเมนูตรงจุดที่คลิกได้ในหน้าตั้งค่า) คลิกขวาเพื่อ เปิด Display Control, ตั้งค่า, ตรวจหาเวอร์ชันใหม่ และออก
 - หน้าต่างโปรแกรมมีหน้าของแต่ละจอ (ความสว่าง, คอนทราสต์, สี, ความสว่างโดยประมาณ และรายละเอียด เช่น ความละเอียด, สเกล, อัตรารีเฟรช) หน้าซิงก์จอ และหน้าตั้งค่า
 - หน้าตาแบบ Windows 11 ใช้โหมดสว่าง/มืดและสีเน้น (accent color) ตามที่ตั้งไว้ใน Windows
 

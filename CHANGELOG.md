@@ -2,6 +2,12 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.8.0] - 2026-12-04
+
+- **Left-click opens the quick controls in a window in the centre of the screen**, with a close button at the top right: preset buttons, light switches and sliders. Settings → **When the icon is clicked** shows them as a menu where you click instead
+- Right-clicking the tray icon shows only **Open Display Control**, **Settings…**, **Check for Updates…** and **Exit**; they are no longer at the bottom of the quick controls
+- Every window shows the Display Control icon, in Alt+Tab too
+
 ## [1.7.1] - 2026-12-04
 
 - Left-clicking the tray icon now opens the tray panel, the same as right-clicking. Open the app window with **Open Display Control** in the panel

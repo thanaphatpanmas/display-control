@@ -21,6 +21,8 @@ class AppSettings
     public Keys LightsShortcut { get; set; }
     // In the order they are shown; at most DisplayPreset.MaximumCount.
     public List<DisplayPreset> Presets { get; set; }
+    // What a left click on the tray icon shows; a right click always shows the app menu.
+    public LeftClickAction LeftClick { get; set; }
 
     public static readonly Keys DefaultLightsShortcut = Keys.Control | Keys.Alt | Keys.L;
 
@@ -102,7 +104,8 @@ static class SettingsStore
         var lines = new List<string>
         {
             "Language=" + settings.Language,
-            "Theme=" + settings.Theme
+            "Theme=" + settings.Theme,
+            "LeftClick=" + settings.LeftClick
         };
         lines.Add(SyncKey + "=" + settings.Sync.IsEnabled);
         // One line per match point: <monitor id>:<level>|<monitor id>:<level>…  (ids contain no ':' or '|')
@@ -167,6 +170,7 @@ static class SettingsStore
         {
             case "Language": if (value == "en" || value == "th") settings.Language = value; break;
             case "Theme": ThemeChoice theme; if (Enum.IsDefined(typeof(ThemeChoice), value) && Enum.TryParse(value, out theme)) settings.Theme = theme; break;
+            case "LeftClick": LeftClickAction leftClick; if (Enum.IsDefined(typeof(LeftClickAction), value) && Enum.TryParse(value, out leftClick)) settings.LeftClick = leftClick; break;
         }
     }
 

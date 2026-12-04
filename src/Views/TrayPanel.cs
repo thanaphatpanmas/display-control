@@ -4,9 +4,9 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
-// The quick controls on the tray icon's right click: the presets, then per monitor its light switch and the sliders chosen
-// on the Overview page (brightness by default), then app commands. It is hosted in a ContextMenuStrip (see Tray), so
-// Windows' own menu handling opens and closes it, the same way as every tray menu.
+// The quick controls on the tray icon's left click: the presets, then per monitor its light switch and the sliders chosen
+// on the Overview page (brightness by default). The app commands are on the right click. It is shown in TrayDialog, or
+// hosted in a ContextMenuStrip (see Tray) so Windows' own menu handling opens and closes it like every tray menu.
 class TrayPanel : Panel
 {
     const int MaxPresetColumns = 4;
@@ -14,7 +14,9 @@ class TrayPanel : Panel
     readonly MonitorService service;
     readonly FlowLayoutPanel content = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = Point.Empty };
     readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Theme.Danger, Font = Theme.Caption, UseMnemonic = false, Visible = false };
-    readonly int contentWidth = DisplayScale.Scale(380);
+    const int MenuWidth = 380;
+
+    int contentWidth;
     readonly int padding = DisplayScale.Scale(12);
     readonly float layoutFactor = DisplayScale.Factor;
     string shownFeatures;
@@ -22,16 +24,17 @@ class TrayPanel : Panel
     readonly Dictionary<DisplayPreset, ThemedButton> presetButtons = new Dictionary<DisplayPreset, ThemedButton>();
     string shownLayout;
 
-    // A command was chosen; the menu closes before the command runs.
+    // A preset was chosen; the menu or window closes before it is applied.
     public event Action CloseRequested;
-    public event Action OpenRequested;
-    public event Action SettingsRequested;
-    public event Action CheckUpdatesRequested;
-    public event Action ExitRequested;
 
-    public TrayPanel(MonitorService service)
+    public TrayPanel(MonitorService service) : this(service, DisplayScale.Scale(MenuWidth))
+    {
+    }
+
+    public TrayPanel(MonitorService service, int contentWidth)
     {
         this.service = service;
+        this.contentWidth = contentWidth;
         BackColor = Theme.Background;
         ForeColor = Theme.Text;
         Font = Theme.Body;
@@ -48,6 +51,18 @@ class TrayPanel : Panel
     public float LayoutFactor
     {
         get { return layoutFactor; }
+    }
+
+    // The window narrows the panel to make room for its scrollbar; the rows are rebuilt at the new width.
+    public int ContentWidth
+    {
+        get { return contentWidth; }
+        set
+        {
+            if (value == contentWidth) return;
+            contentWidth = value;
+            Rebuild();
+        }
     }
 
     // Called as the menu opens: values may have changed with the monitor's own buttons.
@@ -126,12 +141,6 @@ class TrayPanel : Panel
 
         errorLabel.MaximumSize = new Size(contentWidth - 2 * padding, 0);
         AddRow(errorLabel);
-        AddSeparator();
-        AddCommand(Glyphs.Monitor, "menu.open", delegate { Raise(OpenRequested); });
-        AddCommand(Glyphs.Settings, "menu.settings", delegate { Raise(SettingsRequested); });
-        AddCommand(Glyphs.Refresh, "menu.checkUpdates", delegate { Raise(CheckUpdatesRequested); });
-        AddSeparator();
-        AddCommand(Glyphs.Close, "menu.exit", delegate { Raise(ExitRequested); });
 
         content.ResumeLayout(true);
         FitContent();
@@ -257,21 +266,6 @@ class TrayPanel : Panel
         var line = new Panel { Height = 1, Width = contentWidth - padding, BackColor = Theme.ControlBorder };
         content.Controls.Add(line);
         line.Margin = new Padding(padding / 2, padding / 2, padding / 2, padding / 2);
-    }
-
-    void AddCommand(string glyph, string textKey, EventHandler click)
-    {
-        var button = new ThemedButton
-        {
-            Text = Loc.T(textKey),
-            Glyph = glyph,
-            Look = ButtonLook.Subtle,
-            Width = contentWidth - padding,
-            Height = DisplayScale.Scale(36),
-            Margin = new Padding(padding / 2, 0, padding / 2, DisplayScale.Scale(2))
-        };
-        button.Click += click;
-        content.Controls.Add(button);
     }
 
     void Raise(Action handler)

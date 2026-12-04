@@ -8,6 +8,7 @@ static class Glyphs
     public const string CircleFill = "\uEA3B";
     public const string Sync = "\uE895";
     public const string Settings = "\uE713";
+    public const string Mouse = "\uE962";
     public const string Refresh = "\uE72C";
     public const string Add = "\uE710";
     public const string Remove = "\uE738";

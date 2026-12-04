@@ -2,7 +2,7 @@
 
 > **Last updated:** 2026-12-04
 
-Brightness, contrast and colour control for every monitor connected to a Windows PC. Left- or right-click the tray icon for quick display controls; **Open Display Control** there opens the main window. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
+Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon for quick display controls, in a window in the centre of the screen or a menu where you click (a setting); right-click it for Open Display Control, Settings, Check for Updates and Exit. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
 
 - Language/runtime: C# 5 on .NET Framework 4.x (WinForms), compiled with the `csc.exe` that ships with Windows — nothing to install. C# 6+ syntax (`?.`, `$""`, `=>` members) is unavailable with this compiler.
 - UI: Windows 11 (Fluent) look drawn by the app's own controls in `Ui/`, following the Windows light/dark setting and accent colour. The visual rules shared with the author's other apps are in [DESIGN.md](DESIGN.md).
@@ -24,7 +24,7 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 | Test patterns on every display for matching by eye | `Views/MatchSession` (one window per monitor, shared pattern) + `Views/MatchPatternForm` (pattern + that monitor's controls) |
 | Model and reported luminance from the EDID | `Monitors/EdidInfo` (reads `HKLM\SYSTEM\CurrentControlSet\Enum\<id>\Device Parameters\EDID`) |
 | "≈ nits" estimates, peak override, estimated match points | `Monitors/Luminance` + `FeatureControl` (label) + `MainForm` (Estimated brightness section) |
-| Tray panel (right click) | `Views/TrayPanel`, hosted in the icon's `ContextMenuStrip` |
+| Tray panel (left click) | `Views/TrayPanel`, shown in `Views/TrayDialog` (a window centred on the screen, the default) or hosted in a `ContextMenuStrip` at the pointer; Settings → **When the icon is clicked** (`Settings/LeftClickAction`) chooses |
 | App window | `Views/MainForm` (navigation pane + pages) |
 | Language, App theme, Start when Windows starts, About | `Settings/SettingsPage` (a page of the app window, applied at once) |
 | Check for Updates and in-app install | `Tray/UpdateChecker` (newer release, its installer + SHA256SUMS) + `Tray/UpdateInstaller` (download, SHA-256 check, run the installer in update mode) |
@@ -33,22 +33,22 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 
 | Gesture | Result |
 | --- | --- |
-| Left-click or right-click | Opens the quick controls and app commands: the `NotifyIcon`'s own `ContextMenuStrip`, which holds `TrayPanel`. A left-click calls the `NotifyIcon`'s private `ShowContextMenu` (the right-click handler) through reflection, so Windows opens and closes the menu the same way. |
-| **Open Display Control** in the panel | `TrayApplicationContext.ShowMainWindow` closes the tray panel, opens or restores the main window, and activates it. |
-| Escape, a click outside the panel, or a switch to any window (the main window too) | Closes the panel. |
+| Single left-click | The quick controls, `TrayPanel`, without app commands. With **When the icon is clicked → Window in the centre of the screen** (default): `TrayDialog`, centred on the display with the pointer, with the app name and a close button at the top; it is 440 × 520 (96-DPI pixels, scaled with the display like every size), the same as Snapshot's and Script Tray's, and the panel scrolls inside it when taller; a second click brings it forward. With **Menu where you click**: the panel's `ContextMenuStrip`, opened through `NotifyIcon`'s own `ShowContextMenu` (called by reflection, with the panel menu set as `ContextMenuStrip` only for the call), the same path as a right-click. Like Script Tray, at the author's request. |
+| Right-click | WinForms opens the `NotifyIcon.ContextMenuStrip`: the app menu, **Open Display Control** (BodyStrong) · separator · **Settings…** · **Check for Updates…** · separator · **Exit**. **Open Display Control** calls `TrayApplicationContext.ShowMainWindow`, which closes the panel, opens or restores the main window, and activates it. |
+| Escape, a click outside the panel menu, or a switch to any window (the main window too) | Closes the panel menu. The window closes on Escape, its close button or a preset; a slider leaves it open. |
 
-`TrayApplicationContext` owns the `NotifyIcon`, the tray menu with its panel, and the main window. Closing the main window leaves the tray app running. **Exit** shuts down the app.
+`TrayApplicationContext` owns the `NotifyIcon`, the app menu, the panel menu, the panel window and the main window. Closing the main window leaves the tray app running. **Exit** shuts down the app.
 
-The panel works like Snapshot's tray menu: it is the single item (`ToolStripControlHost`) of `trayIcon.ContextMenuStrip`, so WinForms and Windows open it next to the icon and close it with the standard menu handling. The app has no show/dismiss logic of its own. Earlier versions used a borderless window that guessed when to close from focus changes and mouse polling, and kept breaking: closing as it opened, or closing while the main window was open. Don't go back to a custom window. The menu's `Opening` event refreshes the monitors, and puts in a new panel when the scale has changed. A command first closes the menu, then runs. **Exit** is posted, so the menu is not disposed inside its own click.
+The panel menu works like Snapshot's tray menus: the panel is its single item (`ToolStripControlHost`), and it opens as the icon's `ContextMenuStrip`, so WinForms and Windows open it next to the icon and close it with the standard menu handling. The app has no show/dismiss logic of its own for menus. Earlier versions used a borderless popup that guessed when to close from focus changes and mouse polling, and kept breaking: closing as it opened, or closing while the main window was open. Don't go back to a window that closes by itself: `TrayDialog` is an ordinary window that closes only when asked (Escape, its close button, a preset), like Script Tray's picker. The menu's `Opening` event refreshes the monitors, and puts in a new panel when the scale has changed; the window refreshes them as it opens and is closed when its display's scale, the theme or the language changes. A preset first closes the menu or window, then is applied. **Exit** is posted, so the menu is not disposed inside its own click.
 
-After tray changes, check both a pinned icon and one in the hidden-icons flyout, each with the main window closed, open, and minimized. Left-click and right-click to show the panel, then click outside, press Escape, and click the main window, in separate runs. Drag a slider and type a value in the panel. Close the main window and check that **Open Display Control** reopens it.
+After tray changes, check both a pinned icon and one in the hidden-icons flyout, each with the main window closed, open, and minimized. With each left-click setting, left-click to show the panel, then click outside (the menu only), press Escape, use the close button (the window only) and click the main window, in separate runs. Drag a slider and type a value in the panel. Right-click for the app menu, and check that **Open Display Control** reopens the main window.
 
 ## Data flow
 
 ```mermaid
 flowchart TD
     Main["Program.Main<br/>single instance, show-window signal, crash reporting, UI sync context"] --> Tray["TrayApplicationContext<br/>tray icon, panel, app window, settings owner"]
-    Tray --> Popup["TrayPanel in the tray ContextMenuStrip<br/>light and sliders per monitor"]
+    Tray --> Popup["TrayPanel in TrayDialog or a ContextMenuStrip (left click)<br/>presets, light and sliders per monitor"]
     Tray --> Window["MainForm<br/>display pages · Sync · Settings"]
     Window -- "IMainWindowHost" --> Tray
     Window --> Settings["SettingsPage → AppSettings → SettingsStore (settings.ini)"]
@@ -116,7 +116,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Ui/                             # Fluent-style building blocks shared by every window; no feature logic (ported from Snapshot, see DESIGN.md)
 │   │   ├── Theme.cs                    # Light/dark (App theme setting or Windows) + accent, palette, Windows 11 type ramp, DWM title bar/corners, rounded drawing
 │   │   ├── Glyphs.cs                   # Segoe Fluent Icons / MDL2 code points by name
-│   │   ├── ThemedForm.cs               # Base window: theme colours, Fluent title bar, reports a move to a display with another scale
+│   │   ├── ThemedForm.cs               # Base window: theme colours, Fluent title bar, the exe's icon, reports a move to a display with another scale
 │   │   ├── ThemedButton.cs             # Standard / accent / subtle button with optional icon and selected state (also nav items)
 │   │   ├── ToggleSwitch.cs             # On/off switch (a CheckBox underneath)
 │   │   ├── InputFrame.cs               # Rounded text-field frame with the accent underline around a borderless TextBox
@@ -133,7 +133,8 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── Views/                          # Windows and controls that show monitors
 │   │   ├── UnitSlider.cs               # Owner-drawn slider: 1 unit per arrow key, 10 per page key, ignores the wheel, accessible value
 │   │   ├── FeatureControl.cs           # − slider + value box for one monitor feature; follows changes from other windows
-│   │   ├── TrayPanel.cs                # Right-click tray panel (preset buttons, light switches, Overview sliders, app commands) and the menu that hosts it
+│   │   ├── TrayPanel.cs                # Left-click tray panel (preset buttons, light switches, Overview sliders) and the menu that hosts it
+│   │   ├── TrayDialog.cs               # The tray panel in a 440 × 520 window centred on the screen, with a close button (the left click's default)
 │   │   ├── MainForm.cs                 # App window: navigation pane (Overview, displays, Presets, Sync, Settings) and the display page (light, picture, colour, estimated brightness, details)
 │   │   ├── IMainWindowHost.cs          # What the app window needs from the running app (implemented by TrayApplicationContext)
 │   │   ├── SyncPage.cs                 # Brightness sync in three steps: per-monitor sliders that move one monitor at a time, save/remove match points, on/off
@@ -146,11 +147,12 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │
 │   ├── Settings/                       # Everything the user can configure
 │   │   ├── AppSettings.cs              # AppSettings and SettingsStore, the INI reader/writer that repairs bad values
-│   │   ├── SettingsPage.cs             # App window → Settings: language, Start when Windows starts, About; applied as soon as changed
+│   │   ├── SettingsPage.cs             # App window → Settings: language, theme, left click, Start when Windows starts, About; applied as soon as changed
+│   │   ├── LeftClickAction.cs          # What a left click on the tray icon shows: the centred window or the menu
 │   │   └── StartupRegistration.cs      # "Start with Windows" via the HKCU Run key (registry is the single source of truth)
 │   │
 │   └── Tray/                           # The always-running shell of the app
-│       ├── TrayApplicationContext.cs   # Routes tray clicks to the app window or panel, owns and saves the settings
+│       ├── TrayApplicationContext.cs   # Routes tray clicks to the panel (left) or the app menu (right), owns and saves the settings
 │       ├── TrayIcons.cs                # App icon (monitor with a half-lit screen) drawn at runtime at the exact tray size
 │       ├── UpdateChecker.cs            # "Check for Updates": asks the GitHub releases API on click only, compares with AppInfo.Version, finds the installer + SHA256SUMS
 │       └── UpdateInstaller.cs          # In-app update: download, SHA-256 check, start the installer in update mode, quit once it is running
@@ -198,7 +200,7 @@ Where the tool reads, writes or registers anything once it is running. This is t
 
 %APPDATA%\
 └── Display Control\
-    ├── settings.ini                    # Key=Value lines: Language; Sync.Brightness=True|False; one SyncPoint.Brightness=<monitor id>:<level>|… line per match point;
+    ├── settings.ini                    # Key=Value lines: Language; Theme; LeftClick=Dialog|Menu; Sync.Brightness=True|False; one SyncPoint.Brightness=<monitor id>:<level>|… line per match point;
                                         # Lock.<monitor id>=<Feature>,…; Overview=<Feature>,…; LightOff.<monitor id>=<level>; LightsShortcut=<Keys value, 0 = none>;
                                         # PeakNits.<monitor id>=<nits> for each peak the user entered;
                                         # one Preset=<layout>|<light>|<resolutions>|<shortcut>|<monitor id>|<monitor name>|<name> line per preset (at most 8);
@@ -280,7 +282,7 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 .\build.ps1 -Test
 ```
 
-Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and locks and light on/off (including sync skipping them and the shortcut toggling all), presets (settings round-trip and repair, resolution and scale per display, lights-only presets, the Presets page (list, order, details, editor choices, Save and Cancel, shortcut clashes), a read-only check that the display configuration names displays by the same ids and that its scale steps give the scale each display has), rendering of the app window (Overview, display pages scrolled screen by screen, locked sliders, the Sync page, Presets, Settings), every test pattern, the tray panel and the tray icon in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
+Runs `tests/SelfTests.cs` without touching the mouse or keyboard and without changing any monitor: id matching between Win32 and WMI names, the latest-value queue, EDID parsing (synthetic EDIDs) and nits estimates, sync mapping (offset, interpolation, extrapolation, clamping, both directions) and how the service applies it, settings round-trip and repair (including match points), language-key coverage (both ways), release-tag parsing, slider steps and clamping, the service's validation rules, a read-only refresh of the real monitors (listed in the output), and locks and light on/off (including sync skipping them and the shortcut toggling all), presets (settings round-trip and repair, resolution and scale per display, lights-only presets, the Presets page (list, order, details, editor choices, Save and Cancel, shortcut clashes), a read-only check that the display configuration names displays by the same ids and that its scale steps give the scale each display has), rendering of the app window (Overview, display pages scrolled screen by screen, locked sliders, the Sync page, Presets, Settings), every test pattern, the tray panel, its window (layout, close button, the app's icon) and the tray icon in both languages and both themes to `tests/out/*.png` for visual inspection (forms are shown far off-screen without activation and captured with PrintWindow), and a language change rebuilding the window on the same page.
 
 Not covered automatically: actual brightness/contrast writes to a monitor, applying a preset that changes the displays, the resolution or the scale (it would change the real displays), the preset shortcuts, clicking through the app window, the tray click and focus behaviour, the global lights shortcut, Start when Windows starts, the live update request (exercised by hand against a real release: download + checksum, and the installer's update mode with UAC) and the installer — try these by hand after a change. CI runs the same self-tests on `windows-latest` for every push.
 

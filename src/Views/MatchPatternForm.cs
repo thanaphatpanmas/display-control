@@ -43,6 +43,7 @@ class MatchPatternForm : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         Bounds = monitor.Bounds;
+        Icon = ThemedForm.AppIcon;
         TopMost = true;
         ShowInTaskbar = false;
         KeyPreview = true;

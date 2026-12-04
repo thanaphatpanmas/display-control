@@ -8,8 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// Owns everything that lives in the notification area: icon, the right-click slider panel, the app window
-// and the lights shortcut. The icon's screen goes dark while a display's light is off.
+// Owns everything that lives in the notification area: icon, the left-click slider panel and the right-click app menu,
+// the app window and the lights shortcut. The icon's screen goes dark while a display's light is off.
 class TrayApplicationContext : ApplicationContext, IMainWindowHost
 {
     const int NotificationMilliseconds = 5000;
@@ -22,8 +22,9 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     readonly List<GlobalHotkey> presetHotkeys = new List<GlobalHotkey>();
     string registeredPresetShortcuts;
     AppSettings settings;
-    ContextMenuStrip trayMenu;
+    ContextMenuStrip trayMenu; // the panel, for a left click with "Menu where you click"
     TrayPanel trayPanel; // created when the menu first opens
+    TrayDialog trayDialog; // the panel, for a left click with "Window in the centre of the screen"
     MainForm mainForm;
     bool isUpdating;
 
@@ -62,10 +63,12 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     protected override void ExitThreadCore()
     {
         trayIcon.Visible = false;
+        trayIcon.ContextMenuStrip.Dispose();
         trayIcon.Dispose();
         lightsHotkey.Dispose();
         foreach (GlobalHotkey hotkey in presetHotkeys) hotkey.Dispose();
         if (mainForm != null) mainForm.Dispose();
+        if (trayDialog != null) trayDialog.Dispose();
         trayMenu.Dispose();
         service.Dispose();
         appIcon.Dispose();
@@ -81,6 +84,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
     public void ShowMainWindow()
     {
         if (trayMenu.Visible) trayMenu.Close();
+        CloseTrayDialog();
         if (mainForm == null)
         {
             DisplayScale.UseDisplayAt(Cursor.Position); // it opens centred on the display with the pointer
@@ -124,8 +128,9 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         form.Activate();
     }
 
-    // The right-click panel lives in the icon's ContextMenuStrip, like Snapshot's tray menu: Windows' menu handling opens it
-    // next to the icon and closes it on Esc, a click elsewhere or a switch to any window, this app's included.
+    // Both menus are the icon's ContextMenuStrip while they open, like Snapshot's tray menu: Windows' menu handling opens
+    // them next to the icon and closes them on Esc, a click elsewhere or a switch to any window, this app's included.
+    // The right click shows the app menu; the panel menu is swapped in only for a left click.
     void CreateTrayMenu()
     {
         ContextMenuStrip previous = trayMenu;
@@ -137,29 +142,79 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
             if (trayPanel == null || trayPanel.LayoutFactor != DisplayScale.Factor) PutNewPanelInMenu();
             trayPanel.PrepareToShow();
         };
-        trayIcon.ContextMenuStrip = trayMenu;
         trayPanel = null; // the old one goes with the old menu
         if (previous != null) previous.Dispose();
+
+        ContextMenuStrip previousAppMenu = trayIcon.ContextMenuStrip;
+        trayIcon.ContextMenuStrip = CreateAppMenu();
+        if (previousAppMenu != null) previousAppMenu.Dispose();
     }
 
     void PutNewPanelInMenu()
     {
         foreach (ToolStripItem old in trayMenu.Items.Cast<ToolStripItem>().ToList()) old.Dispose(); // disposes the old panel too
         trayPanel = new TrayPanel(service);
-        trayPanel.OpenRequested += ShowMainWindow;
-        trayPanel.SettingsRequested += OpenSettings;
-        trayPanel.CheckUpdatesRequested += CheckForUpdates;
-        // Exiting disposes the menu, which must not happen inside the click on one of its own buttons.
-        trayPanel.ExitRequested += delegate { SynchronizationContext.Current.Post(delegate { ExitThread(); }, null); };
         TrayPanel.Host(trayMenu, trayPanel);
     }
 
-    // Left-click opens the same menu as right-click through NotifyIcon's own handler, so Windows still opens and closes it.
+    ContextMenuStrip CreateAppMenu()
+    {
+        ContextMenuStrip menu = ThemedMenu.Create();
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.open"), Glyphs.Monitor, delegate { ShowMainWindow(); }).Font = Theme.BodyStrong;
+        menu.Items.Add(new ToolStripSeparator());
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.settings"), Glyphs.Settings, delegate { OpenSettings(); });
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.checkUpdates"), Glyphs.Refresh, delegate { CheckForUpdates(); });
+        menu.Items.Add(new ToolStripSeparator());
+        // Exiting disposes the menu, which must not happen inside the click on one of its own items.
+        ThemedMenu.AddItem(menu.Items, Loc.T("menu.exit"), Glyphs.Close, delegate { SynchronizationContext.Current.Post(delegate { ExitThread(); }, null); });
+        return menu;
+    }
+
+    // NotifyIcon opens its menu only on a right click; this is the method it uses, so a left click goes the same way
+    // (foreground handling, dismiss on an outside click) with the panel menu swapped in for the call.
     internal static readonly System.Reflection.MethodInfo ShowTrayMenu = typeof(NotifyIcon).GetMethod("ShowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
     void OnTrayMouseClick(object sender, MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left) ShowTrayMenu.Invoke(trayIcon, null);
+        if (e.Button != MouseButtons.Left) return;
+        if (settings.LeftClick == LeftClickAction.Menu) ShowPanelMenu();
+        else ShowTrayDialog();
+    }
+
+    // ShowContextMenu shows whatever ContextMenuStrip is set and returns once it is open, so the app menu goes back at once.
+    void ShowPanelMenu()
+    {
+        ContextMenuStrip appMenu = trayIcon.ContextMenuStrip;
+        trayIcon.ContextMenuStrip = trayMenu;
+        try
+        {
+            ShowTrayMenu.Invoke(trayIcon, null);
+        }
+        finally
+        {
+            trayIcon.ContextMenuStrip = appMenu;
+        }
+    }
+
+    // One window at a time: a second click brings it forward.
+    void ShowTrayDialog()
+    {
+        if (trayDialog == null)
+        {
+            if (mainForm == null) DisplayScale.UseDisplayAt(Cursor.Position); // as for the panel menu
+            var dialog = new TrayDialog(service);
+            trayDialog = dialog;
+            dialog.FormClosed += delegate { if (trayDialog == dialog) trayDialog = null; };
+            dialog.ScaleChanged += delegate { dialog.Close(); };
+            dialog.Panel.PrepareToShow(); // values may have changed with the monitor's own buttons
+            dialog.Show();
+        }
+        trayDialog.Activate();
+    }
+
+    void CloseTrayDialog()
+    {
+        if (trayDialog != null) trayDialog.Close();
     }
 
     // The panel, the pages and the service share these objects, so a change made anywhere is the one that is saved.
@@ -248,6 +303,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         SynchronizationContext.Current.Post(delegate
         {
             ShowLightState();
+            CloseTrayDialog();
             CreateTrayMenu();
             if (themeChanged) ReplaceMainWindow();
             else if (mainForm != null) mainForm.RebuildForLanguage();

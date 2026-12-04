@@ -239,6 +239,13 @@ static class SelfTests
             settings.Theme = ThemeChoice.Dark;
             SettingsStore.Save(settings, path);
             Check(SettingsStore.Load(path).Theme == ThemeChoice.Dark, "round-trips the theme");
+            Check(AppSettings.CreateDefault().LeftClick == LeftClickAction.Dialog, "a left click opens the centred window by default");
+            settings.LeftClick = LeftClickAction.Menu;
+            SettingsStore.Save(settings, path);
+            Check(SettingsStore.Load(path).LeftClick == LeftClickAction.Menu, "round-trips the left-click choice");
+            File.WriteAllLines(path, new[] { "LeftClick=1" });
+            Check(SettingsStore.Load(path).LeftClick == LeftClickAction.Dialog, "ignores a left-click choice that isn't one");
+            settings.LeftClick = LeftClickAction.Dialog;
             File.WriteAllLines(path, new[] { "Theme=Purple" });
             Check(SettingsStore.Load(path).Theme == ThemeChoice.System, "ignores an unknown theme");
             File.WriteAllLines(path, new[] { "Theme=2" });
@@ -720,6 +727,36 @@ static class SelfTests
             Theme.Override(false);
             var extraPresets = new[] { "Desk", "TV", "Travel" }.Select(name => new DisplayPreset { Name = name }).ToList();
             service.Presets.AddRange(extraPresets);
+            foreach (bool isDark in new[] { false, true })
+            {
+                Theme.Override(isDark);
+                foreach (string language in new[] { "en", "th" })
+                {
+                    Loc.Language = language;
+                    using (var dialog = new TrayDialog(service))
+                    {
+                        RenderDrawn(dialog, "tray-dialog-" + language + "-" + (isDark ? "dark" : "light"));
+                        Check(dialog.ClientSize == new Size(DisplayScale.Scale(440), DisplayScale.Scale(520)), "the window is 440 × 520 at 100%, like Snapshot's and Script Tray's");
+                        Control body = dialog.Panel.Parent;
+                        Check(dialog.Panel.Width == body.ClientSize.Width && FindAll<FeatureControl>(dialog.Panel).All(c => c.Right <= dialog.Panel.Width),
+                            "the tray panel fills the window's width, beside the scrollbar when there is one");
+                        ThemedButton close = FindAll<ThemedButton>(dialog).Single(b => b.AccessibleName == Loc.T("tray.close"));
+                        Point closeCorner = dialog.PointToClient(close.PointToScreen(new Point(close.Width, 0)));
+                        Check(closeCorner.X == dialog.ClientSize.Width - DisplayScale.Scale(16) && closeCorner.Y == DisplayScale.Scale(16) && close.Parent.Bottom <= body.Top,
+                            "the close button sits at the top right, 16 px in, above the panel");
+                        Check(dialog.Icon == ThemedForm.AppIcon, "the window shows the app's icon");
+                    }
+                }
+            }
+            Theme.Override(false);
+            Loc.Language = "en";
+            using (var dialog = new TrayDialog(service) { Location = new Point(OffScreenCoordinate, OffScreenCoordinate) })
+            {
+                dialog.Show();
+                PumpFor(50);
+                FindAll<ThemedButton>(dialog).Single(b => b.AccessibleName == Loc.T("tray.close")).PerformClick();
+                Check(dialog.IsDisposed, "the close button closes the window");
+            }
             using (var panel = new TrayPanel(service))
             {
                 RenderPanel(panel, "tray-panel-five-presets");
@@ -797,11 +834,8 @@ static class SelfTests
                 var panel = new TrayPanel(service);
                 TrayPanel.Host(menu, panel);
                 Check(menu.Items.Count == 1 && ((ToolStripControlHost)menu.Items[0]).Control == panel && menu.Items[0].Size == panel.Size, "the tray menu hosts the panel at its size");
-                bool opened = false;
-                panel.OpenRequested += delegate { opened = true; };
-                menu.Show(new System.Drawing.Point(OffScreenCoordinate, OffScreenCoordinate));
-                FindAll<ThemedButton>(panel).First(b => b.Text == Loc.T("menu.open")).PerformClick();
-                Check(opened && !menu.Visible, "a command closes the menu, then runs");
+                Check(!FindAll<ThemedButton>(panel).Any(b => new[] { "menu.open", "menu.settings", "menu.checkUpdates", "menu.exit" }.Any(key => b.Text == Loc.T(key))),
+                    "the panel holds no app commands; they are on the right click");
             }
             // The tray icon's right click runs NotifyIcon.ShowContextMenu; this repeats it with the app window open, the case
             // in which the old custom panel window closed by itself.
@@ -1221,6 +1255,26 @@ static class SelfTests
         }
     }
 
+    // For a frameless window far off-screen in the dark theme, PrintWindow leaves some child windows pure black, while
+    // DrawToBitmap misses native drop-downs; pure black is in neither theme's palette, so its holes are filled from the drawing.
+    static void RenderDrawn(Form form, string name)
+    {
+        RenderForm(form, name);
+        string path = Path.Combine(OutputFolder, name + ".png");
+        Bitmap printed;
+        using (var saved = new Bitmap(path)) printed = new Bitmap(saved);
+        using (printed)
+        using (var drawn = new Bitmap(form.Width, form.Height))
+        {
+            form.DrawToBitmap(drawn, new Rectangle(0, 0, form.Width, form.Height));
+            int black = Color.Black.ToArgb();
+            for (int y = 0; y < printed.Height; y++)
+                for (int x = 0; x < printed.Width; x++)
+                    if (printed.GetPixel(x, y).ToArgb() == black) printed.SetPixel(x, y, drawn.GetPixel(x, y));
+            printed.Save(path);
+        }
+    }
+
     static void RenderForm(Form form, string name)
     {
         // Child controls only paint once the window is shown, so it is shown far off-screen without activation.
@@ -1252,7 +1306,8 @@ static class SelfTests
     static bool IsBlank(Bitmap bitmap)
     {
         int y = bitmap.Height / 2;
-        for (int x = 0; x < bitmap.Width; x += 7)
+        // From inside the edges: a frameless window draws its own outline there.
+        for (int x = 2; x < bitmap.Width - 2; x += 7)
             if (bitmap.GetPixel(x, y).ToArgb() != Color.Black.ToArgb()) return false;
         return true;
     }
