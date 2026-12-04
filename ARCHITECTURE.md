@@ -1,8 +1,8 @@
 # Display Control — Architecture
 
-> **Last updated:** 2026-12-03
+> **Last updated:** 2026-12-04
 
-Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon to open the main window and right-click it for quick display controls. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
+Brightness, contrast and colour control for every monitor connected to a Windows PC. Left- or right-click the tray icon for quick display controls; **Open Display Control** there opens the main window. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
 
 - Language/runtime: C# 5 on .NET Framework 4.x (WinForms), compiled with the `csc.exe` that ships with Windows — nothing to install. C# 6+ syntax (`?.`, `$""`, `=>` members) is unavailable with this compiler.
 - UI: Windows 11 (Fluent) look drawn by the app's own controls in `Ui/`, following the Windows light/dark setting and accent colour. The visual rules shared with the author's other apps are in [DESIGN.md](DESIGN.md).
@@ -33,15 +33,15 @@ Brightness, contrast and colour control for every monitor connected to a Windows
 
 | Gesture | Result |
 | --- | --- |
-| Single left-click | `TrayApplicationContext.ShowMainWindow` closes the tray panel, opens or restores the main window, and activates it. The panel's **Open Display Control** command uses the same method. |
-| Right-click | Opens the quick controls and app commands: the `NotifyIcon`'s own `ContextMenuStrip`, which holds `TrayPanel`. |
+| Left-click or right-click | Opens the quick controls and app commands: the `NotifyIcon`'s own `ContextMenuStrip`, which holds `TrayPanel`. A left-click calls the `NotifyIcon`'s private `ShowContextMenu` (the right-click handler) through reflection, so Windows opens and closes the menu the same way. |
+| **Open Display Control** in the panel | `TrayApplicationContext.ShowMainWindow` closes the tray panel, opens or restores the main window, and activates it. |
 | Escape, a click outside the panel, or a switch to any window (the main window too) | Closes the panel. |
 
 `TrayApplicationContext` owns the `NotifyIcon`, the tray menu with its panel, and the main window. Closing the main window leaves the tray app running. **Exit** shuts down the app.
 
 The panel works like Snapshot's tray menu: it is the single item (`ToolStripControlHost`) of `trayIcon.ContextMenuStrip`, so WinForms and Windows open it next to the icon and close it with the standard menu handling. The app has no show/dismiss logic of its own. Earlier versions used a borderless window that guessed when to close from focus changes and mouse polling, and kept breaking: closing as it opened, or closing while the main window was open. Don't go back to a custom window. The menu's `Opening` event refreshes the monitors, and puts in a new panel when the scale has changed. A command first closes the menu, then runs. **Exit** is posted, so the menu is not disposed inside its own click.
 
-After tray changes, check both a pinned icon and one in the hidden-icons flyout, each with the main window closed, open, and minimized. Right-click to show the panel, then click outside, press Escape, and click the main window, in separate runs. Drag a slider and type a value in the panel. Close the main window and check that the left-click reopens it.
+After tray changes, check both a pinned icon and one in the hidden-icons flyout, each with the main window closed, open, and minimized. Left-click and right-click to show the panel, then click outside, press Escape, and click the main window, in separate runs. Drag a slider and type a value in the panel. Close the main window and check that **Open Display Control** reopens it.
 
 ## Data flow
 

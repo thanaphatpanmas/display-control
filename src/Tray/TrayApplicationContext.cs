@@ -154,9 +154,12 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         TrayPanel.Host(trayMenu, trayPanel);
     }
 
+    // Left-click opens the same menu as right-click through NotifyIcon's own handler, so Windows still opens and closes it.
+    internal static readonly System.Reflection.MethodInfo ShowTrayMenu = typeof(NotifyIcon).GetMethod("ShowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
     void OnTrayMouseClick(object sender, MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left) ShowMainWindow();
+        if (e.Button == MouseButtons.Left) ShowTrayMenu.Invoke(trayIcon, null);
     }
 
     // The panel, the pages and the service share these objects, so a change made anywhere is the one that is saved.

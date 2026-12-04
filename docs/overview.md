@@ -1,6 +1,6 @@
 # Overview
 
-> **Last updated:** 2026-12-03
+> **Last updated:** 2026-12-04
 
 สรุปสั้นๆ สำหรับคนอ่านว่า [AGENTS.md](../AGENTS.md) และ [ARCHITECTURE.md](../ARCHITECTURE.md) ของ Display Control เขียนเรื่องอะไรไว้บ้าง
 
@@ -17,7 +17,7 @@
 ## [ARCHITECTURE.md](../ARCHITECTURE.md) — โครงสร้างของแอป
 
 - [Features](../ARCHITECTURE.md#features): ฟีเจอร์ทั้งหมดและไฟล์ที่ทำแต่ละอย่าง: ปรับภาพ สี ความสว่างโดยประมาณ, Sync displays, ล็อกค่า, ปิดไฟจอ (ความสว่าง 0), พรีเซ็ต (จอที่เปิด ความละเอียดและมาตราส่วน (scale) แยกทีละจอ ไฟจอ ใช้ในครั้งเดียว และบอกว่าตอนนี้ใช้พรีเซ็ตไหนอยู่) และ Check for Updates แบบติดตั้งในแอป
-- [Notification area](../ARCHITECTURE.md#notification-area): คลิกซ้ายเปิดหน้าต่างหลัก คลิกขวาเปิดเมนูแบบ `ContextMenuStrip` ที่ Windows เปิดปิดให้เอง
+- [Notification area](../ARCHITECTURE.md#notification-area): คลิกซ้ายหรือขวาเปิดเมนูแบบ `ContextMenuStrip` ที่ Windows เปิดปิดให้เอง (คลิกซ้ายเรียกตัวเปิดเมนูของ `NotifyIcon` ผ่าน reflection) หน้าต่างหลักเปิดจาก **Open Display Control** ในเมนู
 - [Data flow](../ARCHITECTURE.md#data-flow): การอ่าน/เขียนค่าจอผ่าน worker thread ของ `MonitorService` และการส่งผลกลับมาที่ UI รวมถึงลำดับการใช้พรีเซ็ต (จัดจอ → ความละเอียด → มาตราส่วน → รอ → รีเฟรช → ไฟจอ) มาตราส่วนตั้งผ่าน API ที่ Windows ไม่ได้เปิดเผยอย่างเป็นทางการ (แบบเดียวกับหน้า Settings → Display)
 - [Directory placement patterns](../ARCHITECTURE.md#directory-placement-patterns): ผังไฟล์ทั้งหมด ทิศทาง dependency และที่วางไฟล์ใหม่
 - [Runtime footprint](../ARCHITECTURE.md#runtime-footprint) และ [Uninstall](../ARCHITECTURE.md#uninstall): ไฟล์ registry และ mutex ที่แอปใช้ ติดตั้งที่ `C:\Program Files` เป็นค่าเริ่มต้น และสิ่งที่ถูกลบตอนถอนการติดตั้ง

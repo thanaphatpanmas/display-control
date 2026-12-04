@@ -66,6 +66,7 @@ static class SelfTests
         Run("Monitor service rules", TestMonitorServiceRules);
         Run("Connected monitors (read only)", TestConnectedMonitors);
         Run("Display scale", TestDisplayScale);
+        Run("Tray left-click", TestTrayLeftClick);
         Run("Rendered forms", TestRenderedForms);
 
         Console.WriteLine();
@@ -218,6 +219,11 @@ static class SelfTests
         Luminance copy = luminance.Clone();
         luminance.SetPeakOverride("SAMPLE\\2", null);
         Check(copy.GetPeakOverride("SAMPLE\\2") == 600, "Clone is independent");
+    }
+
+    static void TestTrayLeftClick()
+    {
+        Check(TrayApplicationContext.ShowTrayMenu != null, "NotifyIcon has the handler that opens its menu on a left-click");
     }
 
     static void TestSettingsStore()

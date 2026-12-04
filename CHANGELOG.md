@@ -2,6 +2,10 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
+## [1.7.1] - 2026-12-04
+
+- Left-clicking the tray icon now opens the tray panel, the same as right-clicking. Open the app window with **Open Display Control** in the panel
+
 ## [1.7.0] - 2026-12-03
 
 - **Presets set the scale too**: a preset can now set each display's scale (100% to 500%, as in Settings → Display), with or without its resolution. For remote access, "Remote" = only one display at 300%, light off. Windows offers the larger scales only at higher resolutions, and a display keeps its scale until something changes it, so give the preset you switch back with ("Home") a scale as well

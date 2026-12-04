@@ -27,8 +27,7 @@ Brightness, contrast and colour for every monitor connected to your Windows PC, 
 
 | Where | How |
 | --- | --- |
-| Tray icon, left click | Opens or restores the main window |
-| Tray icon, right click | Panel with a button per preset, every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
+| Tray icon, left or right click | Panel with a button per preset, every monitor's light switch and Overview sliders, then Open Display Control · Settings · Check for Updates · Exit. `Esc` or clicking elsewhere closes it |
 | `Ctrl + Alt + L` (anywhere) | Every light off, or back on if any is off. Change it under Settings → Keyboard shortcut |
 | App window | `F5` re-reads the monitors, for example after plugging one in or using its own buttons |
 
@@ -112,7 +111,7 @@ Display Control ใช้ปรับความสว่าง คอนทร
 - **ความสว่างโดยประมาณ (nits)**: แสดง "≈ 118 nits" ข้างแถบความสว่าง คำนวณจากค่าสว่างสุดที่จอแจ้งมา (ข้อมูล HDR ใน EDID) หรือค่าจากสเปกที่ใส่เอง เป็นค่าประมาณ ไม่ได้วัดจริง ในหน้าซิงก์กด **เริ่มจากค่าประมาณ** เพื่อสร้างจุดจับคู่จากค่านี้ แล้วค่อยปรับละเอียดด้วยตา
 - **ภาพทดสอบ**: เปิดภาพเดียวกันเต็มจอบนทุกจอเพื่อเทียบด้วยตา (ขาว, เทากลาง, เทาเข้ม, ไล่ระดับเทา, เช็กคอนทราสต์) แต่ละจอมีแผงปรับความสว่าง/คอนทราสต์ของจอนั้นและปุ่มบันทึกจุดจับคู่ กด H ซ่อนแผง, 1–5 เปลี่ยนภาพ, Esc ปิด
 - **ซิงก์ความสว่าง**: จอแต่ละรุ่นสว่างขึ้นไม่เท่ากัน การซิงก์จึงไม่คัดลอกตัวเลข แต่ให้คุณปรับจอให้ดูเท่ากันด้วยตาที่ 2-3 ระดับ (มืด กลาง สว่าง) แล้วบันทึกเป็นจุดจับคู่ จากนั้นปรับความสว่างจอไหน จออื่นจะปรับไปยังระดับที่ดูเท่ากัน ทำตาม 3 ขั้นในหน้า **ซิงก์จอ** ซิงก์เฉพาะความสว่าง
-- คลิกซ้ายที่ไอคอนเพื่อเปิดหน้าต่างโปรแกรม คลิกขวาเพื่อเปิดแผงที่มีปุ่มพรีเซ็ต สวิตช์ไฟ และแถบปรับของทุกจอ
+- คลิกซ้ายหรือขวาที่ไอคอนเพื่อเปิดแผงที่มีปุ่มพรีเซ็ต สวิตช์ไฟ และแถบปรับของทุกจอ กด **เปิด Display Control** ในแผงเพื่อเปิดหน้าต่างโปรแกรม
 - หน้าต่างโปรแกรมมีหน้าของแต่ละจอ (ความสว่าง, คอนทราสต์, สี, ความสว่างโดยประมาณ และรายละเอียด เช่น ความละเอียด, สเกล, อัตรารีเฟรช) หน้าซิงก์จอ และหน้าตั้งค่า
 - หน้าตาแบบ Windows 11 ใช้โหมดสว่าง/มืดและสีเน้น (accent color) ตามที่ตั้งไว้ใน Windows
 
