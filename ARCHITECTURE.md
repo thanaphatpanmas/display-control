@@ -1,6 +1,6 @@
 # Display Control — Architecture
 
-> **Last updated:** 2026-12-05
+> **Last updated:** 2026-12-06
 
 Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon for quick display controls, in a window in the centre of the screen or a menu where you click (a setting); right-click it for Open Display Control, Settings, Check for Updates and Exit. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
 
@@ -176,6 +176,8 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │
 ├── build.ps1                           # Compiles src/**/*.cs → DisplayControl.exe (or tests → SelfTests.exe with -Test; -Output to build elsewhere)
 ├── docs/
+│   ├── preview.png                     # App screenshot shown in the README
+│   ├── quick-use.png                   # Quick interaction illustrated in the README
 │   ├── overview.md                     # Thai summary of AGENTS.md and ARCHITECTURE.md; not a source of truth
 │   └── shared-code.md                  # Files shared with Snapshot and how a change reaches both (identical in both repositories)
 │

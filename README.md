@@ -4,6 +4,10 @@ Adjust each monitor's brightness, contrast and colour from the Windows notificat
 
 **[⬇ Download the latest release](https://github.com/thanaphatpanmas/display-control/releases/latest)** · [Install](#install) · [Match brightness](#matching-brightness-with-sync) · [ภาษาไทย](#ภาษาไทย)
 
+![Display Control brightness, contrast and colour settings, with presets and brightness sliders in the tray panel.](docs/preview.png)
+
+![The monitor icon in the Windows notification area opens Display Control's quick panel with presets, light switches and brightness sliders.](docs/quick-use.png)
+
 - Free and open source under the [MIT License](LICENSE)
 - Portable `.exe` runs without setup or administrator rights
 - No account or telemetry. The app contacts the network when you check for updates.
