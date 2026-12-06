@@ -1,12 +1,12 @@
 # Display Control
 
-Brightness, contrast and colour for every monitor connected to your Windows PC, from the notification area. Click the monitor icon, drag a slider, done. Each step is one unit, so you can set exactly the level you want.
+Adjust each monitor's brightness, contrast and colour from the Windows notification area. Set an exact level, save a display preset, or match brightness across screens that look different at the same setting.
 
-**[⬇ Download the latest release](https://github.com/thanaphatpanmas/display-control/releases/latest)** · [ภาษาไทย](#ภาษาไทย)
+**[⬇ Download the latest release](https://github.com/thanaphatpanmas/display-control/releases/latest)** · [Install](#install) · [Match brightness](#matching-brightness-with-sync) · [ภาษาไทย](#ภาษาไทย)
 
-- Free and open source (MIT)
-- One small `.exe`, no runtime to install, no administrator rights needed
-- No account, no telemetry, no network access (except updates, which only happen when you click **Check for Updates**)
+- Free and open source under the [MIT License](LICENSE)
+- Portable `.exe` runs without setup or administrator rights
+- No account or telemetry. The app contacts the network when you check for updates.
 
 ## Features
 
