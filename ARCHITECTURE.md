@@ -1,6 +1,6 @@
 # Display Control — Architecture
 
-> **Last updated:** 2026-12-04
+> **Last updated:** 2026-12-05
 
 Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon for quick display controls, in a window in the centre of the screen or a menu where you click (a setting); right-click it for Open Display Control, Settings, Check for Updates and Exit. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
 
@@ -97,6 +97,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   │   ├── AppInfo.cs                  # App name (mutex, registry value, AppData folder), version, repository URL, settings and crash-log paths, --background argument — the one place to rename or version the app
 │   │   ├── NativeMethods.cs            # All user32/shcore/dwmapi/uxtheme/dxva2 P/Invoke declarations
 │   │   ├── DisplayScale.cs             # Live DPI factor of the display windows open on, for sizes written in pixels
+│   │   ├── Elevation.cs                # Windows consent, restart flag and single-instance permissions (from Snapshot)
 │   │   ├── Loc.cs                      # English/Thai strings, one row per key so a translation can't be half-missing
 │   │   └── MouseWheelRedirect.cs       # Sends the wheel to the control under the pointer, not the focused one
 │   │
@@ -200,7 +201,7 @@ Where the tool reads, writes or registers anything once it is running. This is t
 
 %APPDATA%\
 └── Display Control\
-    ├── settings.ini                    # Key=Value lines: Language; Theme; LeftClick=Dialog|Menu; Sync.Brightness=True|False; one SyncPoint.Brightness=<monitor id>:<level>|… line per match point;
+    ├── settings.ini                    # Key=Value lines: Language; Theme; RunAsAdministrator; LeftClick=Dialog|Menu; Sync.Brightness=True|False; one SyncPoint.Brightness=<monitor id>:<level>|… line per match point;
                                         # Lock.<monitor id>=<Feature>,…; Overview=<Feature>,…; LightOff.<monitor id>=<level>; LightsShortcut=<Keys value, 0 = none>;
                                         # PeakNits.<monitor id>=<nits> for each peak the user entered;
                                         # one Preset=<layout>|<light>|<resolutions>|<shortcut>|<monitor id>|<monitor name>|<name> line per preset (at most 8);
@@ -242,6 +243,7 @@ Windows session/
 
 | Touches | How |
 | --- | --- |
+| Administrator mode | On approval, Windows starts a new copy of Display Control with administrator rights |
 | Monitors | Reads brightness/contrast and the resolutions each display offers on every refresh (app start, opening the tray panel, Refresh/F5). Writes only when the user moves a control or applies a preset, and only the values chosen. Values live in the monitor and stay after the app exits |
 | Display arrangement | Only when a preset that changes the displays is applied: which displays are on, their resolutions and their scale, through `SetDisplayConfig`, `ChangeDisplaySettingsEx` and `DisplayConfigSetDeviceInfo`. Windows saves them in its own display configuration (as it does for Settings → Display), and they stay after the app exits |
 | Windows services | WMI `root\WMI` (monitor names; built-in panel brightness) |
@@ -260,6 +262,7 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 
 ## Decisions and limits
 
+- **Run as administrator** is off by default. Turning it on asks for Windows consent and restarts Display Control when approved. Declining from Settings turns the switch off. Turning the setting off takes effect the next time the app starts. Providing credentials for another account uses that account’s profile.
 - **Hardware control only.** Brightness below the monitor's own minimum (software dimming with an overlay or gamma) is not done; the value range is whatever the monitor reports (usually 0–100).
 - **DDC/CI needs a path to the monitor.** Some docks, KVM switches, DisplayLink adapters and TVs don't pass it through; those monitors are listed as "No control". The monitor's own OSD setting must be on.
 - **Sync is only as good as the match points.** They are judged by eye; the app interpolates between them but cannot measure light. Match points remember monitors by Windows' device id, which can change when a monitor moves to another port; a point that no longer includes a connected monitor simply doesn't move it (save new points).
@@ -275,6 +278,12 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 - Requires Windows 10 1703 or later (per-monitor v2 DPI awareness, declared in `assets/DisplayControl.manifest`).
 - **Unhandled errors** on the UI thread are logged and shown, and the app keeps running; errors on other threads are logged and shown before the process ends.
 - **Not code-signed yet**, so SmartScreen warns on first download; see RELEASING.md for signing options.
+
+## Performance
+
+The monitor worker sleeps between requests. Opening the tray controls refreshes the connected displays on the worker so changes from a monitor's buttons can appear. The tray reuses a pending refresh, an active refresh or a preset's final refresh. A manual refresh can queue a follow-up read. When a refresh returns identical readings, the UI keeps the current page and controls. The first result and changes in values, capabilities or display layout still notify views.
+
+Measure time to show the tray controls separately from time to receive fresh readings. Record the number of connected displays and their backends. DDC/CI and WMI latency vary by display and driver. Use read-only refreshes for automated measurements.
 
 ## Testing
 

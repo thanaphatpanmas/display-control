@@ -70,7 +70,7 @@ class TrayPanel : Panel
     {
         errorLabel.Visible = false;
         FitContent();
-        service.Refresh();
+        service.RefreshIfIdle();
     }
 
     // The menu the panel lives in, styled like the rest of the app: Background fill, ControlBorder outline, rounded corners.

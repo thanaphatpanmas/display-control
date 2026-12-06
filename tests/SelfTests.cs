@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 // Runs without touching the mouse or keyboard and never changes a monitor setting: pure logic is asserted,
@@ -42,6 +43,7 @@ static class SelfTests
         public TestHost() { Settings = AppSettings.CreateDefault(); }
         public AppSettings Settings { get; private set; }
         public void ApplySettings(AppSettings settings) { Settings = settings; }
+        public bool SetRunAsAdministrator(bool enabled) { Settings.RunAsAdministrator = enabled; return enabled; }
         public void CheckForUpdates() { }
     }
 
@@ -60,10 +62,13 @@ static class SelfTests
         Run("EDID", TestEdid);
         Run("Brightness estimates", TestLuminance);
         Run("Settings file", TestSettingsStore);
+        Run("Run as administrator", TestElevationSettings);
         Run("Localisation", TestLocalisation);
         Run("Update check", TestUpdateChecker);
         Run("Unit slider", TestUnitSlider);
         Run("Monitor service rules", TestMonitorServiceRules);
+        Run("Monitor refresh notifications", TestMonitorRefreshNotifications);
+        Run("Tray refresh coalescing", TestTrayRefreshCoalescing);
         Run("Connected monitors (read only)", TestConnectedMonitors);
         Run("Display scale", TestDisplayScale);
         Run("Tray left-click", TestTrayLeftClick);
@@ -254,6 +259,34 @@ static class SelfTests
     static void TestTrayLeftClick()
     {
         Check(TrayApplicationContext.ShowTrayMenu != null, "NotifyIcon has the handler that opens its menu on a left-click");
+    }
+
+    static void TestElevationSettings()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "display-control-admin-" + Guid.NewGuid() + ".ini");
+        try
+        {
+            var settings = AppSettings.CreateDefault();
+            Check(!settings.RunAsAdministrator, "app elevation defaults off");
+            settings.RunAsAdministrator = true;
+            SettingsStore.Save(settings, path);
+            Check(SettingsStore.Load(path).RunAsAdministrator, "app elevation survives a settings round trip");
+            var args = new[] { AppInfo.BackgroundArgument };
+            Check(Elevation.ShouldRestartElevated(true, false, args) &&
+                !Elevation.ShouldRestartElevated(true, true, args) &&
+                !Elevation.ShouldRestartElevated(true, false, new[] { Elevation.RestartArgument }) &&
+                Elevation.RestartArguments(args) == AppInfo.BackgroundArgument + " " + Elevation.RestartArgument,
+                "elevation preserves background mode and a restarted copy never loops");
+            using (var page = new SettingsPage(settings, delegate { }, value => false, delegate { }))
+            {
+                var toggle = (ToggleSwitch)typeof(SettingsPage).GetField("adminSwitch", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(page);
+                Check(toggle.Checked, "the Settings switch shows the saved choice");
+                toggle.Checked = false;
+                toggle.Checked = true;
+                Check(!toggle.Checked, "declining elevation restores the Settings switch");
+            }
+        }
+        finally { File.Delete(path); }
     }
 
     static void TestSettingsStore()
@@ -623,6 +656,79 @@ static class SelfTests
             Check(!service.IsLightOn("SAMPLE\\1") && applied.Last() == "Same:ok", "\"Leave as is\" for the light changes no light");
             service.ApplyPreset(new DisplayPreset { Name = "Bright", Light = PresetLight.On });
             Check(service.LightsOff.Count == 0 && service.Monitors[0].Brightness.Current == 20 && service.Monitors[1].Brightness.Current == 60, "a preset with the light on brings every display back to its level");
+        }
+    }
+
+    static void TestMonitorRefreshNotifications()
+    {
+        using (var service = new MonitorService())
+        {
+            int notifications = 0;
+            service.MonitorsChanged += delegate { notifications++; };
+            service.PublishMonitors(new MonitorInfo[0]);
+            service.PublishMonitors(new MonitorInfo[0]);
+            Check(service.HasLoaded && notifications == 1, "the first empty refresh completes loading just once");
+
+            var first = new MonitorInfo { Id = "sample", Brightness = new FeatureRange(40, 100), Resolutions = new[] { new Size(1920, 1080) } };
+            service.PublishMonitors(new[] { first });
+            using (var form = new MainForm(service, new TestHost()))
+            {
+                var currentView = typeof(MainForm).GetField("currentView", BindingFlags.Instance | BindingFlags.NonPublic);
+                object view = currentView.GetValue(form);
+                var next = new MonitorInfo { Id = "sample", Brightness = new FeatureRange(40, 100), Resolutions = new[] { new Size(1920, 1080) } };
+                for (int i = 0; i < 20; i++) service.PublishMonitors(new[] { next });
+                Check(notifications == 2 && ReferenceEquals(view, currentView.GetValue(form)), "20 identical refreshes keep the current page and publish no changes");
+
+                next.Brightness.Current = 41;
+                service.PublishMonitors(new[] { next });
+                Check(notifications == 3 && service.Monitors[0].Brightness.Current == 41, "an externally changed brightness reaches the open page");
+                var newMode = new MonitorInfo { Id = "sample", Brightness = new FeatureRange(41, 100), Resolutions = new[] { new Size(2560, 1440) } };
+                service.PublishMonitors(new[] { newMode });
+                Check(notifications == 4 && service.Monitors[0].Resolutions[0].Width == 2560, "a changed resolution list reaches the open page");
+            }
+        }
+    }
+
+    sealed class HeldMonitorResult : SynchronizationContext
+    {
+        public readonly TaskCompletionSource<bool> Posted = new TaskCompletionSource<bool>();
+        public readonly TaskCompletionSource<bool> Release = new TaskCompletionSource<bool>();
+
+        public override void Post(SendOrPostCallback callback, object state)
+        {
+            Posted.TrySetResult(true);
+            Release.Task.Wait(RefreshTimeoutMilliseconds);
+        }
+    }
+
+    static void TestTrayRefreshCoalescing()
+    {
+        var result = new HeldMonitorResult();
+        var previous = SynchronizationContext.Current;
+        MonitorService service;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(result);
+            service = new MonitorService();
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+        using (service)
+        {
+            service.Refresh();
+            try
+            {
+                bool posted = result.Posted.Task.Wait(RefreshTimeoutMilliseconds);
+                Check(posted, "the first hardware read reaches its completion handler");
+                if (!posted) return;
+
+                var pending = typeof(MonitorService).GetField("refreshRequested", BindingFlags.Instance | BindingFlags.NonPublic);
+                for (int i = 0; i < 10; i++) service.RefreshIfIdle();
+                Check(!(bool)pending.GetValue(service), "reopening tray controls during a refresh queues no duplicate read");
+                service.Refresh();
+                Check((bool)pending.GetValue(service), "a manual refresh can still queue another read");
+            }
+            finally { result.Release.TrySetResult(true); }
         }
     }
 

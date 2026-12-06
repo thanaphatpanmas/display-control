@@ -35,6 +35,7 @@ class MonitorService : IDisposable
     readonly LatestValueQueue<Tuple<string, MonitorFeature>> pendingWrites = new LatestValueQueue<Tuple<string, MonitorFeature>>();
     Thread worker;
     bool refreshRequested;
+    bool refreshInProgress;
     DisplayPreset pendingPreset;
     DisplayPreset lastAppliedPreset;
     bool stopping;
@@ -59,8 +60,20 @@ class MonitorService : IDisposable
 
     public void Refresh()
     {
+        RequestRefresh(false);
+    }
+
+    // A tray opening can use readings already on their way.
+    public void RefreshIfIdle()
+    {
+        RequestRefresh(true);
+    }
+
+    void RequestRefresh(bool onlyWhenIdle)
+    {
         lock (gate)
         {
+            if (stopping || (onlyWhenIdle && (refreshRequested || refreshInProgress || pendingPreset != null))) return;
             refreshRequested = true;
             EnsureWorker();
             Monitor.Pulse(gate);
@@ -284,11 +297,23 @@ class MonitorService : IDisposable
                 {
                     pendingWrites.TryTake(out key, out value);
                 }
+                refreshInProgress = refresh || preset != null;
             }
 
-            if (preset != null) RunPreset(preset);
-            else if (refresh) RunRefresh(null);
-            else RunWrite(key.Item1, key.Item2, value);
+            if (!refresh && preset == null)
+            {
+                RunWrite(key.Item1, key.Item2, value);
+                continue;
+            }
+            try
+            {
+                if (preset != null) RunPreset(preset);
+                else RunRefresh(null);
+            }
+            finally
+            {
+                lock (gate) refreshInProgress = false;
+            }
         }
         ReleaseHandles();
     }
@@ -328,11 +353,22 @@ class MonitorService : IDisposable
         }
         Post(delegate
         {
-            Monitors = monitors;
-            HasLoaded = true;
-            if (MonitorsChanged != null) MonitorsChanged();
+            PublishMonitors(monitors);
             if (afterwards != null) afterwards();
         });
+    }
+
+    internal void PublishMonitors(IList<MonitorInfo> monitors)
+    {
+        if (HasLoaded && Monitors.Count == monitors.Count)
+        {
+            int index = 0;
+            while (index < monitors.Count && Monitors[index].HasSameReadings(monitors[index])) index++;
+            if (index == monitors.Count) return;
+        }
+        Monitors = monitors;
+        HasLoaded = true;
+        if (MonitorsChanged != null) MonitorsChanged();
     }
 
     void RunWrite(string id, MonitorFeature feature, int value)

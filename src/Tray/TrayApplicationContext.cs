@@ -320,11 +320,46 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         }, null);
     }
 
-    void SaveSettings()
+    public bool SetRunAsAdministrator(bool enabled)
+    {
+        bool previous = settings.RunAsAdministrator;
+        settings.RunAsAdministrator = enabled;
+        if (!SaveSettings())
+        {
+            settings.RunAsAdministrator = previous;
+            return previous;
+        }
+
+        if (!enabled)
+        {
+            if (Elevation.IsElevated) ShowNotification(AppInfo.Name, Loc.T("notify.adminOffNextStart"));
+            return false;
+        }
+        if (Elevation.IsElevated) return true;
+
+        try
+        {
+            if (Elevation.TryStartElevated(Elevation.RestartArgument))
+            {
+                SynchronizationContext.Current.Post(delegate { ExitThread(); }, null);
+                return true;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            ShowNotification(Loc.T("notify.error"), error.Message);
+        }
+        settings.RunAsAdministrator = false;
+        SaveSettings();
+        return false;
+    }
+
+    bool SaveSettings()
     {
         try
         {
             SettingsStore.Save(settings);
+            return true;
         }
         catch (IOException error)
         {
@@ -334,6 +369,7 @@ class TrayApplicationContext : ApplicationContext, IMainWindowHost
         {
             ShowNotification(Loc.T("notify.error"), error.Message);
         }
+        return false;
     }
 
     void ShowNotification(string title, string message)

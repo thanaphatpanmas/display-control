@@ -2,8 +2,10 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The release workflow copies the section for the tagged version into the GitHub release notes.
 
-## Unreleased
+## [1.9.0] - 2026-12-06
 
+- Choose **Run as administrator** in Settings to restart Display Control with administrator rights.
+- Reuse an in-progress display refresh when the tray controls open, and keep the current page when the readings match.
 - Give open drop-downs a rounded, themed border and more space around each option.
 - Keep dialog header buttons square on hover and add space between the title and controls.
 

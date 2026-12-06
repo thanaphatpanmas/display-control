@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 
 // Settings a monitor can have. The gains are the red/green/blue levels of the monitor's own colour adjustment.
 enum MonitorFeature
@@ -51,6 +52,37 @@ class MonitorInfo
     public EdidInfo Edid { get; set; } // null when Windows has none for this monitor
     // Resolutions Windows offers for this display, largest first; null when unknown.
     public IList<Size> Resolutions { get; set; }
+
+    public bool HasSameReadings(MonitorInfo other)
+    {
+        if (Id != other.Id || Name != other.Name || IsPrimary != other.IsPrimary || Bounds != other.Bounds ||
+            ScalePercent != other.ScalePercent || RefreshRate != other.RefreshRate ||
+            RotationDegrees != other.RotationDegrees || Backend != other.Backend ||
+            !SameEdid(Edid, other.Edid))
+            return false;
+        if (Resolutions == null ? other.Resolutions != null :
+            other.Resolutions == null || !Resolutions.SequenceEqual(other.Resolutions))
+            return false;
+
+        foreach (MonitorFeature feature in AllFeatures)
+        {
+            FeatureRange current = GetFeature(feature);
+            FeatureRange next = other.GetFeature(feature);
+            if (current == null ? next != null : next == null ||
+                current.Current != next.Current || current.Maximum != next.Maximum)
+                return false;
+        }
+        return true;
+    }
+
+    static bool SameEdid(EdidInfo first, EdidInfo second)
+    {
+        if (ReferenceEquals(first, second)) return true;
+        return first != null && second != null && first.ManufacturerId == second.ManufacturerId &&
+            first.ProductCode == second.ProductCode && first.ModelName == second.ModelName &&
+            first.Year == second.Year && first.MaxLuminance == second.MaxLuminance &&
+            first.MinLuminance == second.MinLuminance;
+    }
 
     public FeatureRange Brightness
     {

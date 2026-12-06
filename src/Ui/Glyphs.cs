@@ -20,6 +20,7 @@ static class Glyphs
     public const string Info = "\uE946";
     public const string Globe = "\uE774";
     public const string Power = "\uE7E8";
+    public const string Shield = "\uEA18";
     public const string OpenExternal = "\uE8A7";
     public const string ChevronDown = "\uE70D";
     public const string ChevronUp = "\uE70E";

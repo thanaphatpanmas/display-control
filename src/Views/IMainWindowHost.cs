@@ -3,5 +3,6 @@ interface IMainWindowHost
 {
     AppSettings Settings { get; }
     void ApplySettings(AppSettings settings);
+    bool SetRunAsAdministrator(bool enabled);
     void CheckForUpdates();
 }

@@ -6,7 +6,7 @@ static class AppInfo
     public const string Name = "Display Control";
 
     // The one place to bump the version: the exe's file version, the installer and the release tag all follow it.
-    public const string Version = "1.8.1";
+    public const string Version = "1.9.0";
 
     public const string RepositoryOwner = "thanaphatpanmas";
     // The release's installer is <prefix><version>.exe (OutputBaseFilename in the installer script).

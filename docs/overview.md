@@ -1,6 +1,6 @@
 # Overview
 
-> **Last updated:** 2026-12-04
+> **Last updated:** 2026-12-05
 
 สรุปสั้นๆ สำหรับคนอ่านว่า [AGENTS.md](../AGENTS.md) และ [ARCHITECTURE.md](../ARCHITECTURE.md) ของ Display Control เขียนเรื่องอะไรไว้บ้าง
 
@@ -13,6 +13,7 @@
 - วิธีแก้เอกสาร: เลือกเอกสารเจ้าของ, ถามก่อนเพิ่มหรือเปลี่ยนกฎ, วันที่ `Last updated`, อัปเดตไฟล์นี้และผังไฟล์ไปพร้อมกัน
 - สิ่งที่ต้องอ่านก่อนแก้โค้ด: ไฟล์ที่ใช้ร่วมกับ Snapshot, UI ตาม `DESIGN.md`, tray menu, installer/update/ไฟล์ที่แอปเขียน และ `PRIVACY.md`
 - คำสั่ง build, test, ตรวจไฟล์ร่วม และสร้าง installer รวมถึงสิ่งที่ต้องตรวจก่อนจบงาน
+- เมื่อแก้เรื่องความเร็วหรือ RAM ให้วัดงานเดิมก่อนและหลัง และแยกผลตอนว่างจากตอนใช้งาน
 
 ## [ARCHITECTURE.md](../ARCHITECTURE.md) — โครงสร้างของแอป
 
@@ -20,6 +21,7 @@
 - [Notification area](../ARCHITECTURE.md#notification-area): คลิกซ้ายเปิดแผงปรับจอ (ไม่มีคำสั่งของแอป) เป็นหน้าต่างกลางหน้าจอ `TrayDialog` (ค่าเริ่มต้น ปิดเมื่อกด Esc ปุ่มปิด หรือพรีเซ็ต เท่านั้น) หรือเมนู `ContextMenuStrip` ตรงจุดที่คลิก (เลือกในหน้าตั้งค่า เรียกตัวเปิดเมนูของ `NotifyIcon` ผ่าน reflection) คลิกขวาเปิดเมนูแอป: Open Display Control, Settings, Check for Updates, Exit เหมือน Script Tray เมนูนี้สร้างรายการใหม่เองเมื่อเปิดบนจอที่ scale เปลี่ยนไป (`ThemedMenu.FitToScale`)
 - [Data flow](../ARCHITECTURE.md#data-flow): การอ่าน/เขียนค่าจอผ่าน worker thread ของ `MonitorService` และการส่งผลกลับมาที่ UI รวมถึงลำดับการใช้พรีเซ็ต (จัดจอ → ความละเอียด → มาตราส่วน → รอ → รีเฟรช → ไฟจอ) มาตราส่วนตั้งผ่าน API ที่ Windows ไม่ได้เปิดเผยอย่างเป็นทางการ (แบบเดียวกับหน้า Settings → Display)
 - [Directory placement patterns](../ARCHITECTURE.md#directory-placement-patterns): ผังไฟล์ทั้งหมด ทิศทาง dependency และที่วางไฟล์ใหม่
-- [Runtime footprint](../ARCHITECTURE.md#runtime-footprint) และ [Uninstall](../ARCHITECTURE.md#uninstall): ไฟล์ registry และ mutex ที่แอปใช้ ติดตั้งที่ `C:\Program Files` เป็นค่าเริ่มต้น และสิ่งที่ถูกลบตอนถอนการติดตั้ง
+- [Runtime footprint](../ARCHITECTURE.md#runtime-footprint) และ [Uninstall](../ARCHITECTURE.md#uninstall): ไฟล์ registry และ mutex ที่แอปใช้ ติดตั้งที่ `C:\Program Files` เป็นค่าเริ่มต้น และสิ่งที่ถูกลบตอนถอนการติดตั้ง ตั้งให้แอปขอสิทธิ์ผู้ดูแลระบบได้ผ่าน Settings
 - [Decisions and limits](../ARCHITECTURE.md#decisions-and-limits): เหตุผลของการตัดสินใจหลักและข้อจำกัดที่รู้อยู่
+- [Performance](../ARCHITECTURE.md#performance) เปิดแผงซ้ำระหว่างรีเฟรชจะใช้ผลอ่านรอบเดิม และคงหน้าเดิมเมื่อค่าจอเท่าเดิม ควรวัดเวลาเปิดแผงแยกจากเวลารอ DDC/CI หรือ WMI
 - [Testing](../ARCHITECTURE.md#testing) และ [Build](../ARCHITECTURE.md#build): self-test ครอบคลุมอะไร อะไรต้องลองด้วยมือ และคำสั่ง build

@@ -11,16 +11,19 @@ class SettingsPage : StackPanel
 
     readonly AppSettings working;
     readonly Action<AppSettings> apply;
+    readonly Func<bool, bool> setRunAsAdministrator;
     readonly ThemedComboBox languageBox = new ThemedComboBox();
     readonly ThemedComboBox themeBox = new ThemedComboBox();
     readonly ThemedComboBox leftClickBox = new ThemedComboBox { FitDropDownWidth = true };
     readonly ToggleSwitch startupSwitch = new ToggleSwitch();
+    readonly ToggleSwitch adminSwitch = new ToggleSwitch();
     bool isLoading;
 
-    public SettingsPage(AppSettings current, Action<AppSettings> apply, Action checkForUpdates)
+    public SettingsPage(AppSettings current, Action<AppSettings> apply, Func<bool, bool> setRunAsAdministrator, Action checkForUpdates)
     {
         working = current.Clone();
         this.apply = apply;
+        this.setRunAsAdministrator = setRunAsAdministrator;
         Padding = new Padding(DisplayScale.Scale(32), DisplayScale.Scale(24), DisplayScale.Scale(32), DisplayScale.Scale(32));
         MaxContentWidth = 900;
 
@@ -84,6 +87,19 @@ class SettingsPage : StackPanel
             {
                 startupCard.ShowError(string.Format(Loc.T("settings.startupError"), error.Message));
             }
+        };
+
+        adminSwitch.Checked = working.RunAsAdministrator;
+        adminSwitch.AccessibleName = Loc.T("settings.runAsAdmin");
+        AddCard(Glyphs.Shield, "settings.runAsAdmin", Loc.T("settings.runAsAdminHint"), adminSwitch);
+        adminSwitch.CheckedChanged += delegate
+        {
+            if (isLoading) return;
+            working.RunAsAdministrator = setRunAsAdministrator(adminSwitch.Checked);
+            if (working.RunAsAdministrator == adminSwitch.Checked) return;
+            isLoading = true;
+            adminSwitch.Checked = working.RunAsAdministrator;
+            isLoading = false;
         };
     }
 

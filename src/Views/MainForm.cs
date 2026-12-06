@@ -266,7 +266,7 @@ class MainForm : ThemedForm
             case MainPage.Presets:
                 return new PresetsPage(service, () => host.Settings.LightsShortcut);
             case MainPage.Settings:
-                return new SettingsPage(host.Settings, host.ApplySettings, host.CheckForUpdates);
+                return new SettingsPage(host.Settings, host.ApplySettings, host.SetRunAsAdministrator, host.CheckForUpdates);
             default:
                 return BuildMonitorPage(service.Monitors.FirstOrDefault(m => m.Id == selectedId));
         }

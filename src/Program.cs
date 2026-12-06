@@ -7,6 +7,7 @@ using System.Windows.Forms;
 static class Program
 {
     const long MaxCrashLogBytes = 256 * 1024;
+    const int RestartWaitMilliseconds = 30000;
 
     // Per-monitor v2 DPI awareness is declared in assets\DisplayControl.manifest.
     [STAThread]
@@ -14,9 +15,20 @@ static class Program
     {
         bool showWindow = !args.Contains(AppInfo.BackgroundArgument, StringComparer.OrdinalIgnoreCase);
         bool isFirstInstance;
-        using (new Mutex(true, AppInfo.Name + ".SingleInstance", out isFirstInstance))
-        using (var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, AppInfo.Name + ".ShowWindow"))
+        Mutex instanceMutex;
+        try
         {
+            instanceMutex = new Mutex(true, AppInfo.Name + ".SingleInstance", out isFirstInstance, Elevation.SharedMutexSecurity());
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return;
+        }
+        bool createdSignal;
+        using (instanceMutex)
+        using (var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, AppInfo.Name + ".ShowWindow", out createdSignal, Elevation.SharedEventSecurity()))
+        {
+            if (!isFirstInstance && Elevation.IsRestart(args)) isFirstInstance = WaitForOwnership(instanceMutex);
             // Launching the app again (Start menu, desktop shortcut) brings the running copy's window forward.
             if (!isFirstInstance)
             {
@@ -26,6 +38,20 @@ static class Program
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { ReportCrash(e.Exception, false); };
             AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { ReportCrash(e.ExceptionObject as Exception, true); };
+
+            if (Elevation.ShouldRestartElevated(SettingsStore.Load().RunAsAdministrator, Elevation.IsElevated, args))
+            {
+                string[] startup = args.Contains(AppInfo.BackgroundArgument, StringComparer.OrdinalIgnoreCase)
+                    ? new[] { AppInfo.BackgroundArgument } : new string[0];
+                try
+                {
+                    if (Elevation.TryStartElevated(Elevation.RestartArguments(startup))) return;
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    // Shell elevation can be unavailable under system policy; start with the current rights.
+                }
+            }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -39,6 +65,18 @@ static class Program
                 delegate { uiContext.Post(delegate { context.ShowMainWindow(); }, null); }, null, Timeout.Infinite, false);
             Application.Run(context);
             wait.Unregister(null);
+        }
+    }
+
+    static bool WaitForOwnership(Mutex mutex)
+    {
+        try
+        {
+            return mutex.WaitOne(RestartWaitMilliseconds);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
         }
     }
 
