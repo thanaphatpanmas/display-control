@@ -101,7 +101,6 @@ static class SettingsStore
 
     public static void Save(AppSettings settings, string filePath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(filePath));
         var lines = new List<string>
         {
             "Language=" + settings.Language,
@@ -123,7 +122,7 @@ static class SettingsStore
         lines.Add(LightsShortcutKey + "=" + (int)settings.LightsShortcut);
         foreach (DisplayPreset preset in settings.Presets)
             lines.Add(PresetKey + "=" + FormatPreset(preset));
-        File.WriteAllLines(filePath, lines.ToArray());
+        AtomicSettingsFile.Write(filePath, lines);
     }
 
     static void Apply(AppSettings settings, string key, string value)

@@ -62,6 +62,7 @@ static class SelfTests
         Run("EDID", TestEdid);
         Run("Brightness estimates", TestLuminance);
         Run("Settings file", TestSettingsStore);
+        Run("Interrupted settings save", TestInterruptedSettingsSave);
         Run("Run as administrator", TestElevationSettings);
         Run("Localisation", TestLocalisation);
         Run("Update check", TestUpdateChecker);
@@ -287,6 +288,49 @@ static class SelfTests
             }
         }
         finally { File.Delete(path); }
+    }
+
+    static void TestInterruptedSettingsSave()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), AppInfo.Name + "-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "settings.ini");
+        try
+        {
+            AppSettings settings = AppSettings.CreateDefault();
+            settings.Language = "en";
+            SettingsStore.Save(settings, path);
+            settings.Language = "th";
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                bool failed = false;
+                try { SettingsStore.Save(settings, path); }
+                catch (IOException) { failed = true; }
+                Check(failed, "replacing a locked settings file reports failure");
+            }
+
+            Check(SettingsStore.Load(path).Language == "en", "a failed save preserves the earlier settings");
+            Check(Directory.GetFiles(folder, "*.tmp").Length == 0, "a failed save removes its staging file");
+            bool interrupted = false;
+            try { AtomicSettingsFile.Write(path, InterruptedSettingsLines()); }
+            catch (IOException) { interrupted = true; }
+            Check(interrupted && SettingsStore.Load(path).Language == "en", "an interrupted write never publishes its partial contents");
+            Check(Directory.GetFiles(folder, "*.tmp").Length == 0, "an interrupted write removes its staging file");
+
+            SettingsStore.Save(settings, path);
+            Check(SettingsStore.Load(path).Language == "th", "the settings can be saved again after the lock is released");
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder);
+        }
+    }
+
+    static IEnumerable<string> InterruptedSettingsLines()
+    {
+        yield return "Language=th";
+        throw new IOException("Simulated write interruption");
     }
 
     static void TestSettingsStore()

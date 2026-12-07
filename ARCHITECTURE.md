@@ -1,6 +1,6 @@
 # Display Control — Architecture
 
-> **Last updated:** 2026-12-06
+> **Last updated:** 2026-12-07
 
 Brightness, contrast and colour control for every monitor connected to a Windows PC. Left-click the tray icon for quick display controls, in a window in the centre of the screen or a menu where you click (a setting); right-click it for Open Display Control, Settings, Check for Updates and Exit. The main window has a page per monitor (picture, colour, estimated brightness, details), Presets, Sync displays and Settings.
 
@@ -94,6 +94,7 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── AssemblyInfo.cs                 # Exe version/product details shown in Explorer; version comes from AppInfo.Version
 │   │
 │   ├── Common/                         # Shared building blocks with no feature logic of their own
+│   │   ├── AtomicSettingsFile.cs       # Stages each settings write beside the destination before replacing it
 │   │   ├── AppInfo.cs                  # App name (mutex, registry value, AppData folder), version, repository URL, settings and crash-log paths, --background argument — the one place to rename or version the app
 │   │   ├── NativeMethods.cs            # All user32/shcore/dwmapi/uxtheme/dxva2 P/Invoke declarations
 │   │   ├── DisplayScale.cs             # Live DPI factor of the display windows open on, for sizes written in pixels
@@ -179,10 +180,10 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 │   ├── preview.png                     # App screenshot shown in the README
 │   ├── quick-use.png                   # Quick interaction illustrated in the README
 │   ├── overview.md                     # Thai summary of AGENTS.md and ARCHITECTURE.md; not a source of truth
-│   └── shared-code.md                  # Files shared with Snapshot and how a change reaches both (identical in both repositories)
+│   └── shared-code.md                  # File ownership and parity across the three apps
 │
 ├── scripts/
-│   └── check-shared.ps1                # Fails when a shared file differs from the sibling repository (identical in both repositories)
+│   └── check-shared.ps1                # Checks shared file contents across the three apps
 │
 ├── README.md · CHANGELOG.md · PRIVACY.md · RELEASING.md · LICENSE
 ├── AGENTS.md                           # Agent workflow, required reads and verification; CLAUDE.md imports it
@@ -195,6 +196,8 @@ Win32 and WMI describe the same monitor with different strings (`\\?\DISPLAY#GSM
 **Adding a feature:** put it in the folder that owns its responsibility; create a new folder only when two or more files would share a responsibility no existing folder owns. Anything used by two or more feature folders moves to `Common/`. Every user-visible string goes through `Loc.T` and must exist in both languages (the self-test scans the source and fails otherwise).
 
 ## Runtime footprint
+
+Settings writes use a temporary `settings.ini.<id>.tmp` file beside the destination. The previous settings stay readable if replacement fails. A process stopped during the write can leave its staging file.
 
 Where the tool reads, writes or registers anything once it is running. This is the complete list.
 
@@ -252,7 +255,7 @@ Windows session/
 | Registry (read only) | `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\…\Device Parameters\EDID` on every refresh |
 | Network | Only when the user clicks **Check for Updates**: one HTTPS GET to `api.github.com/repos/thanaphatpanmas/display-control/releases/latest`. If an installed copy accepts the update, it downloads `SHA256SUMS.txt` and the installer from this repository's release (redirected to GitHub's download host over HTTPS) and runs it with `/UPDATE=1`; a portable copy opens the release page instead |
 
-**Not used:** background network access, telemetry, gamma ramps. The only temp file is the downloaded installer in `%TEMP%\Display Control-Update\` (deleted if its checksum doesn't match).
+**Not used:** background network access, telemetry, gamma ramps. Installer downloads use one folder per attempt below %TEMP%\Display Control-Update and remove partial or mismatched downloads when possible.
 
 ## Uninstall
 
@@ -276,7 +279,7 @@ Installed with the installer: **Settings → Apps → Installed apps → Display
 - **The Presets editor saves with a button.** DESIGN.md applies changes at once; a preset is a set of linked choices (displays and their resolutions, a shortcut that must not clash) used as one, so it is edited on a copy and stored by Save, which checks the name and shortcut first. Delete asks first, as DESIGN.md asks before deleting user data.
 - **A preset's scale uses an undocumented Windows request**, the one Settings → Display uses, because Windows has no documented way to set a display's scale. A Windows update could change it; the self-tests check, read-only, that its steps still give each display the scale Windows reports. Custom scaling (Settings → Accessibility → Text size, or a custom percentage that needs signing out) is not set.
 - **Presets don't switch monitors off.** "Only one display" stops the signal to the others, which then go to sleep on their own; the light of a preset is brightness 0, like the light switch. Under Microsoft Remote Desktop, Windows shows a virtual display, so presets matter for remote tools that capture the real screen (RustDesk, Parsec, AnyDesk and the like).
-- **Sizes use the system DPI** (`GetDpiForSystem`); windows don't re-layout when dragged to a monitor with another scale.
+- **Layouts follow the display scale.** The main window rebuilds after it moves between different scales. The tray window closes on a scale change, and the tray menus size their contents when opened.
 - Requires Windows 10 1703 or later (per-monitor v2 DPI awareness, declared in `assets/DisplayControl.manifest`).
 - **Unhandled errors** on the UI thread are logged and shown, and the app keeps running; errors on other threads are logged and shown before the process ends.
 - **Not code-signed yet**, so SmartScreen warns on first download; see RELEASING.md for signing options.
